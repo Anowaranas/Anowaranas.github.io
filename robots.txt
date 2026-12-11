@@ -2,6 +2,3 @@ User-agent: *
 Allow: /
 
 Sitemap: https://anowaranas.is-a.dev/sitemap.xml
-Sitemap: https://anowaranas.is-a.dev/dimerhisab/sitemap.xml
-Sitemap: https://anowaranas.is-a.dev/pokethisab/sitemap.xml
-Sitemap: https://anowaranas.is-a.dev/bazardor/sitemap.xml
