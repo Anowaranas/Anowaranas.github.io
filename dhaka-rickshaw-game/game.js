@@ -1,7 +1,9 @@
-// ঢাকার রিকশাওয়ালা v0.3 — Three.js ওয়েব গেম
+// ঢাকার রিকশাওয়ালা v0.4 — Three.js ওয়েব গেম
+// v0.4: Kenney City Kit (CC0) বিল্ডিং মডেল + ambientCG Asphalt001 (CC0) রাস্তার টেক্সচার
 import * as THREE from './lib/three.module.min.js';
+import { KENNEY_MODELS, KENNEY_COLORMAP, ASPHALT_COLOR, ASPHALT_NORMAL } from './assets.js';
 
-const VERSION = 'v0.3';
+const VERSION = 'v0.4';
 const BN = '০১২৩৪৫৬৭৮৯';
 const toBn = n => String(Math.round(n)).replace(/\d/g, d => BN[d]);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -133,6 +135,18 @@ function updateChunks(playerS) {
   for (const [key, g] of chunkGroups) {
     g.visible = Math.abs(key * CHUNK + CHUNK / 2 - playerS) < 470;
   }
+  for (let i = 0; i < segGroups.length; i++) {
+    segGroups[i].visible = Math.abs(i * SEG_LEN + SEG_LEN / 2 - playerS) < SEG_LEN / 2 + 520;
+  }
+}
+// Kenney instanced models live in ~650 m segment groups so only the nearby
+// stretch is drawn (keeps phones smooth), same idea as the 200 m chunks.
+const SEG_LEN = 650;
+const segGroups = [];
+function segGroup(s) {
+  const i = Math.floor(clamp(s, 0, TRACK_LEN - 1) / SEG_LEN);
+  if (!segGroups[i]) { segGroups[i] = new THREE.Group(); scene.add(segGroups[i]); }
+  return segGroups[i];
 }
 
 // ---------------- Canvas textures ----------------
@@ -144,13 +158,10 @@ function makeTex(w, h, draw) {
   t.anisotropy = 4;
   return t;
 }
+// Lane markings only, on a transparent canvas: the real asphalt texture
+// (ambientCG, CC0) is drawn as a separate ribbon underneath.
 function makeRoadTex(lanes, half, divHalf) {
   const t = makeTex(1024, 512, (g, w, h) => {
-    g.fillStyle = '#3c4046'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 5200; i++) {
-      g.fillStyle = `rgba(${randi(20, 90)},${randi(20, 90)},${randi(25, 95)},.5)`;
-      g.fillRect(rand(0, w), rand(0, h), 2, 2);
-    }
     const u = off => (off + half) / (2 * half) * w;
     // divider strip in the middle
     g.fillStyle = '#6b7178';
@@ -166,11 +177,6 @@ function makeRoadTex(lanes, half, divHalf) {
       const off = side * (divHalf + i * 3.65);
       g.fillRect(u(off) - 3, 24, 6, 72);
       g.fillRect(u(off) - 3, 280, 6, 72);
-    }
-    // worn patches
-    for (let i = 0; i < 14; i++) {
-      g.fillStyle = 'rgba(25,27,30,.35)';
-      g.beginPath(); g.ellipse(rand(0, w), rand(0, h), rand(20, 70), rand(10, 30), 0, 0, 7); g.fill();
     }
   });
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -474,7 +480,7 @@ const lam = c => new THREE.MeshLambertMaterial({ color: c });
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const headingOf = sm => Math.atan2(sm.tan.x, sm.tan.z);
 
-function ribbonRange(s0, s1, offAFn, offBFn, y, mat, vScale = 12) {
+function ribbonRange(s0, s1, offAFn, offBFn, y, mat, vScale = 12, uScale = 1) {
   const step = 5, count = Math.max(1, Math.round((s1 - s0) / step));
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= count; i++) {
@@ -482,7 +488,7 @@ function ribbonRange(s0, s1, offAFn, offBFn, y, mat, vScale = 12) {
     const a = sm.pos.clone().addScaledVector(sm.right, offAFn(s));
     const b = sm.pos.clone().addScaledVector(sm.right, offBFn(s));
     pos.push(a.x, y, a.z, b.x, y, b.z);
-    uv.push(0, s / vScale, 1, s / vScale);
+    uv.push(0, s / vScale, uScale, s / vScale);
     if (i < count) {
       const k = i * 2;
       idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -509,14 +515,42 @@ ground.position.set(0, -0.06, -TRACK_LEN / 2);
 ground.receiveShadow = true;
 scene.add(ground);
 
-const roadMat4 = new THREE.MeshLambertMaterial({ map: roadTex4, side: THREE.DoubleSide });
-const roadMat3 = new THREE.MeshLambertMaterial({ map: roadTex3, side: THREE.DoubleSide });
+// ambientCG Asphalt001 (CC0): color + normal map, tiled every ~5 m.
+// Tint darkens the light-grey photo to Dhaka road grey.
+function asphaltTex(uri, srgb) {
+  const t = new THREE.TextureLoader().load(uri);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const asphaltMat = new THREE.MeshLambertMaterial({
+  map: asphaltTex(ASPHALT_COLOR, true),
+  normalMap: asphaltTex(ASPHALT_NORMAL, false),
+  normalScale: new THREE.Vector2(0.55, 0.55),
+  color: 0x8f8f8f, side: THREE.DoubleSide
+});
+const asphaltCrossTex = asphaltTex(ASPHALT_COLOR, true);
+asphaltCrossTex.repeat.set(19, 3.6);
+const asphaltCrossMat = new THREE.MeshLambertMaterial({
+  map: asphaltCrossTex, color: 0x8f8f8f
+});
+const roadMat4 = new THREE.MeshLambertMaterial({
+  map: roadTex4, transparent: true, side: THREE.DoubleSide, depthWrite: false
+});
+const roadMat3 = new THREE.MeshLambertMaterial({
+  map: roadTex3, transparent: true, side: THREE.DoubleSide, depthWrite: false
+});
 const walkMat = new THREE.MeshLambertMaterial({ map: walkTex, side: THREE.DoubleSide });
 const concreteMat = new THREE.MeshLambertMaterial({ color: 0xa8b0b5, side: THREE.DoubleSide });
 for (let s0 = 0; s0 < TRACK_LEN; s0 += CHUNK) {
   const s1 = Math.min(TRACK_LEN, s0 + CHUNK);
-  ribbonRange(s0, s1, s => -halfRoad(s), s => halfRoad(s), 0.06,
+  const roadW = 2 * halfRoad((s0 + s1) / 2);
+  ribbonRange(s0, s1, s => -halfRoad(s), s => halfRoad(s), 0.05,
+    asphaltMat, 3.6, roadW / 5);
+  const markings = ribbonRange(s0, s1, s => -halfRoad(s), s => halfRoad(s), 0.075,
     s0 < 2750 ? roadMat4 : roadMat3, 24);
+  markings.renderOrder = 1;
   ribbonRange(s0, s1, s => -halfRoad(s) - 3.1, s => -halfRoad(s), 0.08, walkMat, 6);
   ribbonRange(s0, s1, s => halfRoad(s), s => halfRoad(s) + 3.1, 0.08, walkMat, 6);
   // Dhaka Elevated Expressway deck, east side of Airport Road
@@ -568,6 +602,89 @@ for (let s = 2005; s < 2210; s += 30) {
   scene.add(im);
 }
 
+
+// ---------------- Kenney City Kit models (CC0, kenney.nl) ----------------
+// Geometry packed in assets.js (quantized, see tools/pack-assets.py).
+// One shared colormap texture + one material for every model, drawn with
+// InstancedMesh per model per ~650 m segment: few draw calls, phone-friendly.
+const kenneyTex = new THREE.TextureLoader().load(KENNEY_COLORMAP);
+kenneyTex.colorSpace = THREE.SRGBColorSpace;
+kenneyTex.flipY = false; // glTF UV convention
+kenneyTex.anisotropy = 4;
+const kenneyMat = new THREE.MeshLambertMaterial({ map: kenneyTex, side: THREE.DoubleSide });
+const kenneyGeoCache = new Map();
+function kenneyGeo(name) {
+  if (kenneyGeoCache.has(name)) return kenneyGeoCache.get(name);
+  const m = KENNEY_MODELS[name];
+  const bin = atob(m.data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const dv = new DataView(bytes.buffer);
+  const pos = new Float32Array(m.verts * 3);
+  const nrm = new Float32Array(m.verts * 3);
+  const uv = new Float32Array(m.verts * 2);
+  let o = 0;
+  for (let i = 0; i < m.verts; i++) for (let a = 0; a < 3; a++) {
+    pos[i * 3 + a] = m.min[a] + dv.getUint16(o, true) / 65535 * (m.max[a] - m.min[a]); o += 2;
+  }
+  for (let i = 0; i < m.verts * 3; i++) nrm[i] = dv.getInt8(o++) / 127;
+  for (let i = 0; i < m.verts * 2; i++) { uv[i] = dv.getUint16(o, true) / 65535; o += 2; }
+  const idx = new Uint16Array(m.idx);
+  for (let i = 0; i < m.idx; i++) { idx[i] = dv.getUint16(o, true); o += 2; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  kenneyGeoCache.set(name, geo);
+  return geo;
+}
+const kenneyDims = name => {
+  const m = KENNEY_MODELS[name];
+  return { w: m.max[0] - m.min[0], h: m.max[1] - m.min[1], d: m.max[2] - m.min[2] };
+};
+const kenneyPlacements = new Map(); // model -> [{s, pos, rotY, scale}]
+let kenneyInstanceCount = 0;
+const KENNEY_TINTS = [0xffffff, 0xfff1dc, 0xffe3dd, 0xe0f1e2, 0xddeaf6,
+  0xfff5c4, 0xf2e6f7, 0xe9dfcd].map(c => new THREE.Color(c));
+function placeKenney(model, s, pos, rotY, sx, sy, sz) {
+  if (!kenneyPlacements.has(model)) kenneyPlacements.set(model, []);
+  kenneyPlacements.get(model).push({
+    s, pos, rotY, scale: new THREE.Vector3(sx, sy, sz), tint: pick(KENNEY_TINTS)
+  });
+  kenneyInstanceCount++;
+}
+function buildKenneyInstances() {
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  for (const [model, list] of kenneyPlacements) {
+    const bySeg = new Map();
+    for (const pl of list) {
+      const seg = Math.floor(clamp(pl.s, 0, TRACK_LEN - 1) / SEG_LEN);
+      if (!bySeg.has(seg)) bySeg.set(seg, []);
+      bySeg.get(seg).push(pl);
+    }
+    for (const [seg, items] of bySeg) {
+      const im = new THREE.InstancedMesh(kenneyGeo(model), kenneyMat, items.length);
+      items.forEach((pl, i) => {
+        q.setFromEuler(e.set(0, pl.rotY, 0));
+        m4.compose(pl.pos, q, pl.scale);
+        im.setMatrixAt(i, m4);
+        im.setColorAt(i, pl.tint); // Dhaka-style pastel variety over the colormap
+      });
+      im.instanceMatrix.needsUpdate = true;
+      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      segGroup(seg * SEG_LEN + 1).add(im);
+    }
+  }
+}
+const KENNEY_LOW = ['low-detail-building-a', 'low-detail-building-c',
+  'low-detail-building-d', 'low-detail-building-e', 'low-detail-building-i',
+  'low-detail-building-l'];
+const KENNEY_WIDE = ['low-detail-building-wide-a', 'low-detail-building-wide-b'];
+const KENNEY_SHOP = ['building-a', 'building-c'];
+
 // buildings + shop signs (density by area, gaps for landmarks/parks)
 function buildingSkip(s, side) {
   if (JUNCTIONS.some(j => Math.abs(j.s - s) < 13)) return true;
@@ -584,30 +701,83 @@ for (let s = 10; s < TRACK_LEN - 10; s += rand(13, 19)) {
   for (const side of [-1, 1]) {
     if (Math.random() < 0.13 || buildingSkip(s, side)) continue;
     const sm = sampleAt(s + rand(-3, 3));
-    const w = rand(10, 17), d = rand(10, 16);
     const expresswaySide = side > 0 && s > 650 && s < 2650;
-    const off = side * (halfRoad(s) + 3.4 + w / 2 + rand(0, 4) + (expresswaySide ? 11 : 0));
+    const frontOff = halfRoad(s) + 3.4 + rand(0, 3) + (expresswaySide ? 11 : 0);
     const hgt = (s > 1500 && s < 2350) ? rand(20, 55)
       : s > 2900 ? rand(12, 36) : rand(14, 40);
-    const mat = pick(buildingMats).clone();
-    mat.map = mat.map.clone();
-    mat.map.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(hgt / 10)));
-    mat.map.needsUpdate = true;
-    const b = new THREE.Mesh(boxGeo, [mat, mat, roofMat, roofMat, mat, mat]);
-    b.scale.set(w, hgt, d);
-    b.position.copy(sm.pos).addScaledVector(sm.right, off); b.position.y = hgt / 2;
-    b.rotation.y = headingOf(sm) + (side > 0 ? 0 : Math.PI);
-    addChunk(b, s);
+    // Kenney front faces +Z locally; turn it toward the road.
+    const faceRoad = headingOf(sm) + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
+    const shopZone = s < 620 || s > 2650;       // Uttara + Farmgate..Gulistan shops
+    const highZone = s > 1450 && s < 2400;      // Banani-Mohakhali towers
+    const roll = Math.random();
+    let placed = false;
+    if (highZone && roll < 0.3) {
+      // Kenney skyscraper
+      const model = 'building-skyscraper-e', dm = kenneyDims(model);
+      const front = rand(13, 18), depth = rand(13, 18), height = rand(46, 76);
+      const pos = sm.pos.clone().addScaledVector(sm.right, side * (frontOff + depth / 2));
+      placeKenney(model, s, pos, faceRoad, front / dm.w, height / dm.h, depth / dm.d);
+      placed = true;
+    } else if (shopZone && roll < 0.45) {
+      // detailed Kenney shop building + awning over the footpath
+      const model = pick(KENNEY_SHOP), dm = kenneyDims(model);
+      const front = rand(11, 16), depth = rand(10, 14);
+      const height = front * rand(1.15, 1.5);
+      const pos = sm.pos.clone().addScaledVector(sm.right, side * (frontOff + depth / 2));
+      placeKenney(model, s, pos, faceRoad, front / dm.w, height / dm.h, depth / dm.d);
+      if (Math.random() < 0.75) {
+        const awn = Math.random() < 0.5 ? 'detail-awning-wide' : 'detail-awning';
+        const ad = kenneyDims(awn);
+        const apos = sm.pos.clone()
+          .addScaledVector(sm.right, side * (frontOff + 0.85));
+        apos.y = 2.55;
+        placeKenney(awn, s, apos, faceRoad, front * 0.72 / ad.w, 2.6, 9);
+      }
+      placed = true;
+    } else if (roll < 0.78) {
+      // low-detail Kenney block (tall or wide variant)
+      const wide = Math.random() < 0.3;
+      const model = pick(wide ? KENNEY_WIDE : KENNEY_LOW), dm = kenneyDims(model);
+      const front = wide ? rand(14, 20) : rand(9.5, 13.5);
+      const depth = rand(10, 15);
+      const height = wide ? rand(13, 26) : hgt;
+      const pos = sm.pos.clone().addScaledVector(sm.right, side * (frontOff + depth / 2));
+      placeKenney(model, s, pos, faceRoad, front / dm.w, height / dm.h, depth / dm.d);
+      placed = true;
+    }
+    if (!placed) {
+      // original canvas-textured Dhaka block, kept for colour variety
+      const w = rand(10, 17), d = rand(10, 16);
+      const off = side * (frontOff + w / 2);
+      const mat = pick(buildingMats).clone();
+      mat.map = mat.map.clone();
+      mat.map.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(hgt / 10)));
+      mat.map.needsUpdate = true;
+      const b = new THREE.Mesh(boxGeo, [mat, mat, roofMat, roofMat, mat, mat]);
+      b.scale.set(w, hgt, d);
+      b.position.copy(sm.pos).addScaledVector(sm.right, off); b.position.y = hgt / 2;
+      b.rotation.y = headingOf(sm) + (side > 0 ? 0 : Math.PI);
+      addChunk(b, s);
+    }
+    // tea-stall parasol on the footpath now and then
+    if (shopZone && Math.random() < 0.16) {
+      const ppos = sm.pos.clone()
+        .addScaledVector(sm.right, side * (halfRoad(s) + 2.1));
+      placeKenney(pick(['detail-parasol-a', 'detail-parasol-b']), s, ppos,
+        rand(0, Math.PI * 2), 6, 6, 6);
+    }
     const signChance = s < 2650 ? 0.28 : 0.62;
     if (Math.random() < signChance) {
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(rand(5.5, 8), 1.5), pick(SHOP_SIGNS));
       sign.position.copy(sm.pos).addScaledVector(sm.right, side * (halfRoad(s) + 3.3));
       sign.position.y = 3.4;
-      sign.rotation.y = headingOf(sm) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      // face the road (v0.3 had these turned away, so they were invisible)
+      sign.rotation.y = headingOf(sm) + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
       addChunk(sign, s);
     }
   }
 }
+buildKenneyInstances();
 
 // sign board helper (textured both faces)
 function signBoard(text, w, h, bg, fg) {
@@ -647,7 +817,7 @@ const signalHeads = [];
 for (const j of JUNCTIONS) {
   const sm = sampleAt(j.s);
   const crossGrp = new THREE.Group();
-  const cross = new THREE.Mesh(new THREE.PlaneGeometry(96, 13), lam(0x3c4046));
+  const cross = new THREE.Mesh(new THREE.PlaneGeometry(96, 13), asphaltCrossMat);
   cross.rotation.x = -Math.PI / 2;
   cross.position.y = 0.015;
   crossGrp.add(cross);
@@ -2300,7 +2470,7 @@ window.__game = {
       mission: mission.state, fps: Math.round(curFps),
       playerS: Math.round(player.s), offset: +player.offset.toFixed(1),
       traffic: traffic.length, trackLen: Math.round(TRACK_LEN), area: areaAt(player.s),
-      drawCalls: renderer.info.render.calls
+      drawCalls: renderer.info.render.calls, kenney: kenneyInstanceCount
     };
   }
 };
