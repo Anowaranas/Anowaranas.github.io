@@ -1,7 +1,7 @@
-// ঢাকার রিকশাওয়ালা v0.1 — Three.js ওয়েব গেম
+// ঢাকার রিকশাওয়ালা v0.2 — Three.js ওয়েব গেম
 import * as THREE from './lib/three.module.min.js';
 
-const VERSION = 'v0.1';
+const VERSION = 'v0.2';
 const BN = '০১২৩৪৫৬৭৮৯';
 const toBn = n => String(Math.round(n)).replace(/\d/g, d => BN[d]);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -167,28 +167,223 @@ const SHOP_SIGNS = [
   ['ব্যাংক', '#1a5c2e'], ['কাপড়ের দোকান', '#7b1fa2'], ['বেকারি', '#8d6e00']
 ].map(([t, c]) => new THREE.MeshLambertMaterial({ map: signTex(t, c) }));
 
-const rickshawArtTex = makeTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#c62828'; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#ffd54f';
-  g.beginPath(); g.arc(w / 2, h / 2, 62, 0, 7); g.fill();
-  g.fillStyle = '#2e7d32';
-  g.beginPath(); g.arc(w / 2, h / 2, 44, 0, 7); g.fill();
-  g.fillStyle = '#ffecb3';
-  for (let i = 0; i < 12; i++) {
-    const a = i / 12 * Math.PI * 2;
-    g.beginPath(); g.arc(w / 2 + Math.cos(a) * 96, h / 2 + Math.sin(a) * 96, 15, 0, 7); g.fill();
+// --- Dhaka rickshaw folk-art textures (from real rickshaw photos) ---
+function drawFlower(g, x, y, r, petal, center) {
+  g.fillStyle = petal;
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8 * Math.PI * 2;
+    g.beginPath();
+    g.ellipse(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.42, r * 0.24, a, 0, 7);
+    g.fill();
   }
+  g.fillStyle = center;
+  g.beginPath(); g.arc(x, y, r * 0.34, 0, 7); g.fill();
+  g.fillStyle = '#fff8e1';
+  g.beginPath(); g.arc(x, y, r * 0.14, 0, 7); g.fill();
+}
+function drawPeacockEye(g, x, y, r) {
+  const rings = ['#ffd54f', '#ef6c00', '#c62828', '#1565c0', '#2e7d32', '#0d47a1'];
+  rings.forEach((c, i) => {
+    g.fillStyle = c;
+    g.beginPath(); g.ellipse(x, y, r * (1 - i * 0.15), r * 1.25 * (1 - i * 0.15), 0, 0, 7); g.fill();
+  });
+  g.fillStyle = '#e3f2fd';
+  g.beginPath(); g.ellipse(x, y - r * 0.18, r * 0.16, r * 0.3, 0, 0, 7); g.fill();
+}
+function drawPeacock(g, x, y, s, flip) {
+  g.save(); g.translate(x, y); g.scale(flip * s, s);
+  // fanned tail feathers
+  for (let i = -4; i <= 4; i++) {
+    const a = -Math.PI / 2 + i * 0.3;
+    const tx = Math.cos(a) * 62, ty = Math.sin(a) * 62 + 18;
+    g.strokeStyle = '#2e7d32'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(0, 22); g.quadraticCurveTo(tx * 0.5, ty * 0.6, tx, ty); g.stroke();
+    drawPeacockEye(g, tx, ty, 13);
+  }
+  // body, neck, head
+  g.fillStyle = '#1565c0';
+  g.beginPath(); g.ellipse(0, 26, 17, 24, 0, 0, 7); g.fill();
+  g.fillStyle = '#0d47a1';
+  g.beginPath(); g.ellipse(4, 30, 11, 17, -0.3, 0, 7); g.fill();
+  g.strokeStyle = '#1565c0'; g.lineWidth = 11; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(6, 12); g.quadraticCurveTo(20, -6, 17, -24); g.stroke();
+  g.fillStyle = '#1565c0';
+  g.beginPath(); g.arc(17, -28, 9, 0, 7); g.fill();
+  g.strokeStyle = '#ffd54f'; g.lineWidth = 3;
+  for (let i = -1; i <= 1; i++) {
+    g.beginPath(); g.moveTo(17, -36); g.lineTo(17 + i * 8, -48); g.stroke();
+    g.fillStyle = '#ffd54f';
+    g.beginPath(); g.arc(17 + i * 8, -50, 3.4, 0, 7); g.fill();
+  }
+  g.fillStyle = '#ffb300';
+  g.beginPath(); g.moveTo(24, -30); g.lineTo(36, -26); g.lineTo(24, -22); g.fill();
   g.fillStyle = '#fff';
-  g.beginPath(); g.arc(w / 2 - 14, h / 2 - 6, 7, 0, 7); g.arc(w / 2 + 14, h / 2 - 6, 7, 0, 7); g.fill();
-  g.strokeStyle = '#fff'; g.lineWidth = 6;
-  g.beginPath(); g.arc(w / 2, h / 2 + 8, 20, 0.25, Math.PI - 0.25); g.stroke();
-  g.strokeStyle = '#ffd54f'; g.lineWidth = 10; g.strokeRect(5, 5, w - 10, h - 10);
+  g.beginPath(); g.arc(19, -30, 3, 0, 7); g.fill();
+  g.fillStyle = '#111';
+  g.beginPath(); g.arc(20, -30, 1.6, 0, 7); g.fill();
+  g.restore();
+}
+function sequins(g, w, h, n) {
+  const cols = ['#ffffff', '#ffd54f', '#f8bbd0', '#b3e5fc'];
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = cols[i % cols.length];
+    g.globalAlpha = 0.55 + (i % 5) * 0.1;
+    g.beginPath(); g.arc((i * 67) % w, (i * 41) % h, 2.2, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+// Rear art board: peacocks, lotus, Bengali slogan, painted portraits
+const rickshawArtTex = makeTex(512, 320, (g, w, h) => {
+  g.fillStyle = '#0d47a1'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#1565c0'; g.fillRect(14, 14, w - 28, h - 28);
+  // floral border
+  for (let x = 26; x < w - 10; x += 42) {
+    drawFlower(g, x, 26, 13, '#ef5350', '#ffd54f');
+    drawFlower(g, x, h - 26, 13, '#ab47bc', '#ffd54f');
+  }
+  for (let y = 58; y < h - 40; y += 42) {
+    drawFlower(g, 26, y, 13, '#ffa726', '#c62828');
+    drawFlower(g, w - 26, y, 13, '#26a69a', '#ffd54f');
+  }
+  g.strokeStyle = '#ffd54f'; g.lineWidth = 5; g.strokeRect(8, 8, w - 16, h - 16);
+  // slogan banner
+  g.fillStyle = '#c62828';
+  g.beginPath(); g.roundRect(96, 40, w - 192, 52, 12); g.fill();
+  g.strokeStyle = '#ffd54f'; g.lineWidth = 3; g.stroke();
+  g.fillStyle = '#fff8e1'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 36px "Noto Sans Bengali","Hind Siliguri",sans-serif';
+  g.fillText('মা-বাবার দোয়া', w / 2, 68);
+  // peacocks facing a lotus
+  drawPeacock(g, 128, 196, 1.05, 1);
+  drawPeacock(g, w - 128, 196, 1.05, -1);
+  // lotus
+  g.fillStyle = '#ec407a';
+  for (const [dx, rot] of [[-44, -0.7], [-22, -0.35], [0, 0], [22, 0.35], [44, 0.7]]) {
+    g.save(); g.translate(w / 2 + dx, 238); g.rotate(rot);
+    g.beginPath(); g.ellipse(0, -20, 15, 30, 0, 0, 7); g.fill(); g.restore();
+  }
+  g.fillStyle = '#f8bbd0';
+  g.beginPath(); g.ellipse(w / 2, 216, 13, 24, 0, 0, 7); g.fill();
+  g.fillStyle = '#2e7d32';
+  g.beginPath(); g.ellipse(w / 2 - 52, 248, 34, 11, 0.35, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(w / 2 + 52, 248, 34, 11, -0.35, 0, 7); g.fill();
+  // painted portraits (folk style) at lower corners
+  for (const cx of [74, w - 74]) {
+    g.fillStyle = '#ffd54f';
+    g.beginPath(); g.ellipse(cx, 262, 30, 38, 0, 0, 7); g.fill();
+    g.fillStyle = '#263238';
+    g.beginPath(); g.ellipse(cx, 246, 24, 26, 0, Math.PI, 0); g.fill();
+    g.fillStyle = '#f2c49b';
+    g.beginPath(); g.ellipse(cx, 264, 19, 24, 0, 0, 7); g.fill();
+    g.fillStyle = '#263238';
+    g.beginPath(); g.arc(cx - 7, 260, 2.6, 0, 7); g.arc(cx + 7, 260, 2.6, 0, 7); g.fill();
+    g.strokeStyle = '#c62828'; g.lineWidth = 3;
+    g.beginPath(); g.arc(cx, 272, 7, 0.3, Math.PI - 0.3); g.stroke();
+    g.fillStyle = '#c62828';
+    g.beginPath(); g.arc(cx, 248, 3.4, 0, 7); g.fill();
+  }
+  sequins(g, w, h, 90);
 });
-const hoodTex = makeTex(256, 128, (g, w, h) => {
-  const cols = ['#c62828', '#ffd54f', '#2e7d32', '#1565c0', '#ef6c00'];
-  cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / cols.length, 0, w / cols.length, h); });
+// Hood cloth: dense peacock-eye medallions + flowers on deep red/blue
+const hoodTex = makeTex(512, 256, (g, w, h) => {
+  g.fillStyle = '#8e1414'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#a51c1c';
+  for (let x = 0; x < w; x += 128) g.fillRect(x, 0, 64, h);
+  for (let row = 0; row < 3; row++) for (let col = 0; col < 6; col++) {
+    const x = 44 + col * 86 + (row % 2) * 42, y = 44 + row * 84;
+    drawPeacockEye(g, x % w, y, 30);
+    drawFlower(g, (x + 44) % w, y + 40, 17, '#ffd54f', '#c62828');
+  }
+  g.fillStyle = '#ffd54f'; g.fillRect(0, 0, w, 9); g.fillRect(0, h - 9, w, 9);
+  g.fillStyle = '#2e7d32'; g.fillRect(0, 12, w, 6); g.fillRect(0, h - 18, w, 6);
+  sequins(g, w, h, 160);
 });
-hoodTex.wrapS = THREE.RepeatWrapping;
+hoodTex.wrapS = hoodTex.wrapT = THREE.RepeatWrapping;
+// Hood side panel medallion
+const hoodSideTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#0d47a1'; g.fillRect(0, 0, w, h);
+  drawPeacock(g, w / 2, 150, 1.25, 1);
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI;
+    drawFlower(g, w / 2 + Math.cos(a) * 104, 150 - Math.sin(a) * 104, 15, '#ef5350', '#ffd54f');
+  }
+  sequins(g, w, h, 60);
+});
+// Shiny red vinyl seat with seams and buttons
+const seatTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#b71c1c'; g.fillRect(0, 0, w, h);
+  const grad = g.createLinearGradient(0, 0, w, 0);
+  grad.addColorStop(0, 'rgba(0,0,0,.28)'); grad.addColorStop(0.5, 'rgba(255,255,255,.16)');
+  grad.addColorStop(1, 'rgba(0,0,0,.28)');
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(60,0,0,.65)'; g.lineWidth = 4;
+  for (let x = 42; x < w; x += 42) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+  g.fillStyle = '#7f0000';
+  for (let x = 42; x < w; x += 42) for (let y = 42; y < h; y += 64) {
+    g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill();
+  }
+});
+seatTex.wrapS = seatTex.wrapT = THREE.RepeatWrapping;
+// Painted side panel under the seat
+const sidePanelTex = makeTex(512, 192, (g, w, h) => {
+  g.fillStyle = '#0b6e4f'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#ffd54f'; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
+  drawPeacock(g, 110, 118, 0.85, 1);
+  drawPeacock(g, w - 110, 118, 0.85, -1);
+  drawFlower(g, w / 2, h / 2, 42, '#ef5350', '#ffd54f');
+  drawFlower(g, w / 2 - 92, h / 2 + 8, 24, '#ffa726', '#c62828');
+  drawFlower(g, w / 2 + 92, h / 2 + 8, 24, '#ab47bc', '#ffd54f');
+  sequins(g, w, h, 70);
+});
+// Wooden footboard planks with painted edge
+const footBoardTex = makeTex(256, 128, (g, w, h) => {
+  g.fillStyle = '#b08954'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(80,50,20,.7)'; g.lineWidth = 3;
+  for (let y = 0; y <= h; y += 26) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  g.fillStyle = '#c62828'; g.fillRect(0, 0, w, 14); g.fillRect(0, h - 14, w, 14);
+  g.fillStyle = '#ffd54f';
+  for (let x = 14; x < w; x += 36) {
+    g.beginPath(); g.arc(x, 7, 4, 0, 7); g.arc(x, h - 7, 4, 0, 7); g.fill();
+  }
+});
+// Colourful fringe (ঝালর) strip, alpha triangles
+const fringeTex = makeTex(512, 64, (g, w, h) => {
+  g.clearRect(0, 0, w, h);
+  const cols = ['#c62828', '#ffd54f', '#2e7d32', '#1565c0', '#ef6c00', '#ec407a'];
+  g.fillStyle = '#ffd54f'; g.fillRect(0, 0, w, 8);
+  for (let x = 0, i = 0; x < w; x += 16, i++) {
+    g.fillStyle = cols[i % cols.length];
+    g.beginPath(); g.moveTo(x, 8); g.lineTo(x + 16, 8); g.lineTo(x + 8, h); g.fill();
+    g.fillStyle = '#fff8e1';
+    g.beginPath(); g.arc(x + 8, h - 9, 3, 0, 7); g.fill();
+  }
+});
+fringeTex.wrapS = THREE.RepeatWrapping;
+// Driver clothing: check shirt, lungi, gamchha
+const checkShirtTex = makeTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#eceff1'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(38,50,80,.85)';
+  for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 15, h);
+  for (let y = 0; y < h; y += 32) g.fillRect(0, y, w, 15);
+});
+checkShirtTex.wrapS = checkShirtTex.wrapT = THREE.RepeatWrapping;
+const lungiTex = makeTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#2e9e4f'; g.fillRect(0, 0, w, h);
+  const cols = ['#ef6c00', '#ffd54f', '#c62828', '#1565c0'];
+  cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, 28 + i * 56, w, 22); });
+  g.fillStyle = 'rgba(255,255,255,.35)';
+  for (let x = 0; x < w; x += 32) g.fillRect(x, 0, 5, h);
+  for (let i = 0; i < 26; i++) drawFlower(g, (i * 53) % w, (i * 37) % h, 11, '#f8bbd0', '#ffd54f');
+});
+lungiTex.wrapS = lungiTex.wrapT = THREE.RepeatWrapping;
+const gamchhaTex = makeTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#f48fb1'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(46,125,50,.75)';
+  for (let x = 0; x < w; x += 26) g.fillRect(x, 0, 9, h);
+  g.fillStyle = 'rgba(255,255,255,.6)';
+  for (let y = 0; y < h; y += 26) g.fillRect(0, y, w, 6);
+});
+gamchhaTex.wrapS = gamchhaTex.wrapT = THREE.RepeatWrapping;
 
 function busSideTex(color, route) {
   return makeTex(1024, 256, (g, w, h) => {
@@ -416,16 +611,27 @@ function tube(a, b, r, mat) {
 }
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-const wheelDiscTex = makeTex(128, 128, (g, w, h) => {
+const wheelDiscTex = makeTex(256, 256, (g, w, h) => {
   g.clearRect(0, 0, w, h);
-  g.strokeStyle = '#cfd8dc'; g.lineWidth = 7;
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2;
-    g.beginPath(); g.moveTo(64, 64);
-    g.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58); g.stroke();
+  // rim
+  g.strokeStyle = '#b0bec5'; g.lineWidth = 9;
+  g.beginPath(); g.arc(128, 128, 118, 0, 7); g.stroke();
+  g.strokeStyle = '#eceff1'; g.lineWidth = 3;
+  g.beginPath(); g.arc(128, 128, 112, 0, 7); g.stroke();
+  // many thin spokes, slightly crossed like a real cycle wheel
+  g.strokeStyle = 'rgba(207,216,220,.95)'; g.lineWidth = 2.4;
+  for (let i = 0; i < 28; i++) {
+    const a = i / 28 * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(128 + Math.cos(a + 0.35) * 16, 128 + Math.sin(a + 0.35) * 16);
+    g.lineTo(128 + Math.cos(a) * 114, 128 + Math.sin(a) * 114);
+    g.stroke();
   }
-  g.fillStyle = '#90a4ae';
-  g.beginPath(); g.arc(64, 64, 15, 0, 7); g.fill();
+  // hub
+  g.fillStyle = '#78909c';
+  g.beginPath(); g.arc(128, 128, 19, 0, 7); g.fill();
+  g.fillStyle = '#37474f';
+  g.beginPath(); g.arc(128, 128, 8, 0, 7); g.fill();
 });
 const wheelDiscMat = new THREE.MeshLambertMaterial({ map: wheelDiscTex, transparent: true, side: THREE.DoubleSide, alphaTest: 0.15 });
 function makeWheel(r, w = 0.09) {
@@ -440,23 +646,47 @@ function makeWheel(r, w = 0.09) {
   return g;
 }
 
-function makePerson(shirt, pants, skin) {
+function makePerson(shirt, pants, skin, opts = {}) {
   const g = new THREE.Group();
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.42, 3, 8), lam(shirt));
+  const shirtMat = opts.shirtMat || lam(shirt);
+  const pantsMat = opts.pantsMat || lam(pants);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.42, 3, 8), shirtMat);
   torso.position.y = 0.95; g.add(torso);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), skin || pick(skinMats));
   head.position.y = 1.52; g.add(head);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.175, 10, 6, 0, Math.PI * 2, 0, 1.25), lam(0x1a1a1a));
-  hair.position.y = 1.55; g.add(hair);
+  if (opts.gamchha) {
+    // গামছা বাঁধা মাথায়, পেছনে ঝুলন্ত আঁচল
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.185, 10, 7, 0, Math.PI * 2, 0, 1.45),
+      new THREE.MeshLambertMaterial({ map: gamchhaTex }));
+    cap.position.y = 1.56; cap.rotation.x = -0.22; g.add(cap);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.42, 0.03),
+      new THREE.MeshLambertMaterial({ map: gamchhaTex, side: THREE.DoubleSide }));
+    tail.position.set(0.1, 1.28, -0.17); tail.rotation.x = 0.28; tail.rotation.z = 0.15; g.add(tail);
+  } else {
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.175, 10, 6, 0, Math.PI * 2, 0, 1.25), lam(0x1a1a1a));
+    hair.position.y = 1.55; g.add(hair);
+  }
+  if (opts.lungi) {
+    // কোমরে জড়ানো লুঙ্গি
+    const wrap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.31, 0.58, 10, 1, true),
+      new THREE.MeshLambertMaterial({ map: lungiTex, side: THREE.DoubleSide }));
+    wrap.position.y = 0.58; g.add(wrap);
+  }
   const legL = new THREE.Group(), legR = new THREE.Group();
   for (const [leg, x] of [[legL, -0.11], [legR, 0.11]]) {
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.5, 3, 6), lam(pants));
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.5, 3, 6), pantsMat);
     m.position.y = -0.34; leg.add(m);
+    if (opts.sandals) {
+      const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.03, 0.26), lam(0x4e342e));
+      sandal.position.set(0, -0.68, 0.05); leg.add(sandal);
+    }
     leg.position.set(x, 0.72, 0); g.add(leg);
   }
   const armL = new THREE.Group(), armR = new THREE.Group();
   for (const [arm, x] of [[armL, -0.3], [armR, 0.3]]) {
-    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.42, 3, 6), lam(shirt));
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.42, 3, 6), shirtMat);
     m.position.y = -0.3; arm.add(m);
     arm.position.set(x, 1.24, 0); arm.rotation.z = x < 0 ? 0.18 : -0.18; g.add(arm);
   }
@@ -467,57 +697,175 @@ function makePerson(shirt, pants, skin) {
 
 function makeRickshaw(isPlayer = false) {
   const g = new THREE.Group();
-  const frameMat = lam(isPlayer ? 0x0b6e4f : pick([0xc62828, 0x1565c0, 0xef6c00, 0x2e7d32]));
+  const frameMat = lam(isPlayer ? 0x0b6e4f : pick([0xc62828, 0x1565c0, 0xef6c00, 0x2e7d32, 0x0b6e4f]));
+  const woodMat = lam(0xa85b2a);
+  const seatMat = new THREE.MeshLambertMaterial({ map: seatTex });
   const wheels = [];
+  // big thin spoked rear wheels + painted chrome mudguards + reflectors
   for (const x of [-0.64, 0.64]) {
-    const w = makeWheel(0.44, 0.07);
-    w.position.set(x, 0.44, -0.58); g.add(w); wheels.push(w);
-    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 12, Math.PI * 0.85), frameMat);
-    guard.rotation.y = Math.PI / 2; guard.rotation.x = 0.25;
-    guard.position.set(x, 0.46, -0.58); g.add(guard);
+    const w = makeWheel(0.46, 0.055);
+    w.position.set(x, 0.46, -0.58); g.add(w); wheels.push(w);
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.055, 6, 14, Math.PI * 0.9), frameMat);
+    guard.rotation.y = Math.PI / 2; guard.rotation.x = 0.22;
+    guard.scale.x = 1.6;
+    guard.position.set(x, 0.48, -0.58); g.add(guard);
+    const trim = new THREE.Mesh(new THREE.TorusGeometry(0.575, 0.018, 5, 14, Math.PI * 0.9), chromeMat);
+    trim.rotation.y = Math.PI / 2; trim.rotation.x = 0.22;
+    trim.position.set(x, 0.48, -0.58); g.add(trim);
+    const reflector = new THREE.Mesh(new THREE.CircleGeometry(0.045, 8),
+      new THREE.MeshLambertMaterial({ color: 0xff1744, emissive: 0x660011, side: THREE.DoubleSide }));
+    reflector.position.set(x, 0.52, -1.1); g.add(reflector);
   }
-  const fw = makeWheel(0.4, 0.07);
-  fw.position.set(0, 0.4, 1.0); g.add(fw); wheels.push(fw);
-  // frame
-  g.add(tube(V3(-0.6, 0.44, -0.58), V3(0.6, 0.44, -0.58), 0.035, chromeMat));
-  g.add(tube(V3(0, 0.5, 0.15), V3(0, 1.02, 0.88), 0.04, frameMat));
-  g.add(tube(V3(0, 0.5, 0.15), V3(-0.55, 0.44, -0.58), 0.03, frameMat));
-  g.add(tube(V3(0, 0.5, 0.15), V3(0.55, 0.44, -0.58), 0.03, frameMat));
-  g.add(tube(V3(-0.09, 0.98, 0.86), V3(-0.05, 0.42, 1.0), 0.03, chromeMat));
-  g.add(tube(V3(0.09, 0.98, 0.86), V3(0.05, 0.42, 1.0), 0.03, chromeMat));
-  // handlebar + bell
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.62, 6), chromeMat);
-  bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.08, 0.84); g.add(bar);
-  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6),
-    new THREE.MeshLambertMaterial({ color: 0xffd54f, emissive: 0x554400 }));
-  bell.position.set(0.2, 1.13, 0.84); g.add(bell);
-  // passenger bench + art backrest + hood
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.14, 0.58), lam(0x6d1b1b));
-  bench.position.set(0, 0.8, -0.58); g.add(bench);
-  const benchBase = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.42, 0.5), frameMat);
-  benchBase.position.set(0, 0.52, -0.58); g.add(benchBase);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.78, 0.1),
-    [frameMat, frameMat, frameMat, frameMat,
-     new THREE.MeshLambertMaterial({ map: rickshawArtTex }),
+  const fw = makeWheel(0.42, 0.055);
+  fw.position.set(0, 0.42, 1.02); g.add(fw); wheels.push(fw);
+  const fGuard = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.04, 6, 12, Math.PI * 0.75), frameMat);
+  fGuard.rotation.y = Math.PI / 2; fGuard.rotation.x = 0.3; fGuard.scale.x = 1.5;
+  fGuard.position.set(0, 0.44, 1.02); g.add(fGuard);
+  // frame tubes
+  g.add(tube(V3(-0.62, 0.46, -0.58), V3(0.62, 0.46, -0.58), 0.035, chromeMat)); // rear axle
+  g.add(tube(V3(0, 0.42, 0.34), V3(0, 1.0, 0.88), 0.04, frameMat));             // down tube
+  g.add(tube(V3(0, 0.42, 0.34), V3(0, 0.96, 0.26), 0.035, frameMat));           // seat tube
+  g.add(tube(V3(0, 0.42, 0.34), V3(-0.55, 0.46, -0.58), 0.028, frameMat));      // chain stays
+  g.add(tube(V3(0, 0.42, 0.34), V3(0.55, 0.46, -0.58), 0.028, frameMat));
+  g.add(tube(V3(0, 0.92, 0.3), V3(-0.5, 0.5, -0.58), 0.024, frameMat));
+  g.add(tube(V3(0, 0.92, 0.3), V3(0.5, 0.5, -0.58), 0.024, frameMat));
+  g.add(tube(V3(-0.09, 1.0, 0.88), V3(-0.05, 0.44, 1.02), 0.028, chromeMat));   // fork
+  g.add(tube(V3(0.09, 1.0, 0.88), V3(0.05, 0.44, 1.02), 0.028, chromeMat));
+  g.add(tube(V3(0, 1.0, 0.88), V3(0, 1.14, 0.82), 0.032, chromeMat));           // stem
+  // swept-back handlebar, grips, brake levers, brass bell, headlamp
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.56, 6), chromeMat);
+  bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.15, 0.82); g.add(bar);
+  for (const side of [-1, 1]) {
+    g.add(tube(V3(side * 0.28, 1.15, 0.82), V3(side * 0.36, 1.13, 0.66), 0.026, chromeMat));
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.17, 7), lam(0x263238));
+    grip.rotation.x = Math.PI / 2 - 0.25;
+    grip.position.set(side * 0.37, 1.125, 0.58); g.add(grip);
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.2), chromeMat);
+    lever.position.set(side * 0.33, 1.08, 0.72); lever.rotation.x = 0.5; g.add(lever);
+  }
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 7, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshLambertMaterial({ color: 0xffc107, emissive: 0x554400 }));
+  bell.position.set(0.17, 1.17, 0.82); g.add(bell);
+  const bellBase = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.03, 8), lam(0x37474f));
+  bellBase.position.set(0.17, 1.165, 0.82); g.add(bellBase);
+  const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.11, 9), chromeMat);
+  lampBody.rotation.x = Math.PI / 2; lampBody.position.set(0, 1.04, 0.97); g.add(lampBody);
+  const lampGlass = new THREE.Mesh(new THREE.CircleGeometry(0.058, 9),
+    new THREE.MeshLambertMaterial({ color: 0xfff9c4, emissive: 0x777744 }));
+  lampGlass.position.set(0, 1.04, 1.03); g.add(lampGlass);
+  // chain, chainring, rotating cranks + pedals
+  const chainMat = lam(0x37474f);
+  g.add(tube(V3(0.1, 0.53, 0.34), V3(0.1, 0.52, -0.58), 0.013, chainMat));
+  g.add(tube(V3(0.1, 0.31, 0.34), V3(0.1, 0.4, -0.58), 0.013, chainMat));
+  const sprocket = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.018, 5, 12), chainMat);
+  sprocket.rotation.y = Math.PI / 2; sprocket.position.set(0.1, 0.46, -0.58); g.add(sprocket);
+  const crank = new THREE.Group();
+  crank.position.set(0, 0.42, 0.34);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.02, 5, 16), chainMat);
+  ring.rotation.y = Math.PI / 2; ring.position.x = 0.1; crank.add(ring);
+  for (const [sy, px] of [[1, -0.18], [-1, 0.18]]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.035), chromeMat);
+    arm.position.set(px * 0.55, sy * 0.09, 0); crank.add(arm);
+    const pedal = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.03, 0.1), lam(0x212121));
+    pedal.position.set(px, sy * 0.19, 0); crank.add(pedal);
+  }
+  g.add(crank);
+  // passenger bench: red vinyl cushion, painted side panels, coil springs
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.16, 0.6),
+    [seatMat, seatMat, seatMat, lam(0x6d1b1b), seatMat, seatMat]);
+  bench.position.set(0, 0.84, -0.58); g.add(bench);
+  const panelMat = new THREE.MeshLambertMaterial({ map: sidePanelTex });
+  const benchBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.4, 0.54),
+    [panelMat, panelMat, frameMat, frameMat, panelMat, panelMat]);
+  benchBase.position.set(0, 0.56, -0.58); g.add(benchBase);
+  const springGeo = new THREE.TorusGeometry(0.065, 0.016, 5, 10);
+  const springs = new THREE.InstancedMesh(springGeo, chromeMat, 16);
+  {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion()
+      .setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), one = V3(1, 1, 1);
+    let idx = 0;
+    for (const sx of [-0.46, 0.46]) for (const sz of [-0.78, -0.38])
+      for (let r = 0; r < 4; r++)
+        springs.setMatrixAt(idx++, m.compose(V3(sx, 0.68 + r * 0.035, sz), q, one));
+  }
+  g.add(springs);
+  // backrest cushion (front) + folk-art board (rear)
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.8, 0.11),
+    [frameMat, frameMat, frameMat, frameMat, seatMat,
      new THREE.MeshLambertMaterial({ map: rickshawArtTex })]);
-  back.position.set(0, 1.22, -0.9); back.rotation.x = -0.1; g.add(back);
-  const hood = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.78, 0.78, 1.3, 14, 1, true, 0, Math.PI),
-    new THREE.MeshLambertMaterial({ map: hoodTex, side: THREE.DoubleSide }));
-  hood.rotation.z = Math.PI / 2; hood.rotation.y = Math.PI / 2;
-  hood.position.set(0, 1.28, -0.58); g.add(hood);
-  for (const x of [-0.62, 0.62]) {
-    g.add(tube(V3(x, 0.85, -0.9), V3(x, 1.95, -0.95), 0.025, chromeMat));
-    g.add(tube(V3(x, 0.85, -0.28), V3(x, 1.8, -0.22), 0.025, chromeMat));
+  back.position.set(0, 1.26, -0.92); back.rotation.x = -0.09; g.add(back);
+  // armrest rails
+  for (const x of [-0.67, 0.67]) {
+    g.add(tube(V3(x, 1.04, -0.92), V3(x, 1.04, -0.24), 0.026, chromeMat));
+    g.add(tube(V3(x, 0.86, -0.28), V3(x, 1.04, -0.26), 0.022, chromeMat));
   }
-  // footrest
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.34), lam(0x37474f));
-  foot.position.set(0, 0.34, -0.12); g.add(foot);
-  // driver
+  // arched hood: folk-art cloth outside, red lining inside, side medallions,
+  // gold trim arcs, colourful fringe front/back, corner tassels
+  const hoodGeo = new THREE.CylinderGeometry(0.84, 0.84, 1.36, 16, 1, true, 0, Math.PI);
+  const hood = new THREE.Mesh(hoodGeo,
+    new THREE.MeshLambertMaterial({ map: hoodTex, side: THREE.FrontSide }));
+  hood.rotation.z = Math.PI / 2; hood.rotation.y = Math.PI / 2;
+  hood.position.set(0, 1.34, -0.58); g.add(hood);
+  const lining = new THREE.Mesh(new THREE.CylinderGeometry(0.81, 0.81, 1.34, 16, 1, true, 0, Math.PI),
+    new THREE.MeshLambertMaterial({ color: 0x9e1b1b, side: THREE.BackSide }));
+  lining.rotation.copy(hood.rotation); lining.position.copy(hood.position); g.add(lining);
+  for (const x of [-0.685, 0.685]) {
+    const trimArc = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.026, 5, 18, Math.PI),
+      lam(0xffc107));
+    trimArc.rotation.y = Math.PI / 2;
+    trimArc.position.set(x, 1.34, -0.58); g.add(trimArc);
+  }
+  const fringeMat = new THREE.MeshLambertMaterial({
+    map: fringeTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide });
+  for (const [fz, ry, fh, fy] of [[0.27, 0, 0.17, 1.27], [-1.43, Math.PI, 0.11, 1.31]]) {
+    const fringe = new THREE.Mesh(new THREE.PlaneGeometry(1.38, fh), fringeMat);
+    fringe.position.set(0, fy, fz); fringe.rotation.y = ry; g.add(fringe);
+  }
+  const tasselCols = [0xc62828, 0xffd54f, 0x2e7d32, 0x1565c0];
+  [[-0.68, 0.24], [0.68, 0.24], [-0.68, -1.4], [0.68, -1.4]].forEach(([x, z], i) => {
+    const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.2, 7), lam(tasselCols[i % 4]));
+    tassel.rotation.x = Math.PI;
+    tassel.position.set(x, 1.2, z); g.add(tassel);
+  });
+  // wooden hood slats fanning up the sides (কাঠের পাটাতন)
+  const slatGeo = new THREE.BoxGeometry(0.045, 1.12, 0.035);
+  const slats = new THREE.InstancedMesh(slatGeo, woodMat, 10);
+  {
+    const m = new THREE.Matrix4(), one = V3(1, 1, 1);
+    let idx = 0;
+    for (const x of [-0.66, 0.66]) for (let i = 0; i < 5; i++) {
+      const t = i / 4, tilt = lerp(0.62, -0.5, t);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0));
+      const base = V3(x, 0.88, lerp(-0.3, -0.88, t));
+      const center = base.clone().add(V3(0, Math.cos(tilt) * 0.52, Math.sin(tilt) * 0.52));
+      slats.setMatrixAt(idx++, m.compose(center, q, one));
+    }
+  }
+  g.add(slats);
+  // sloped wooden footboard + rear step + number plate
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.045, 0.42),
+    [woodMat, woodMat, new THREE.MeshLambertMaterial({ map: footBoardTex }),
+     woodMat, woodMat, woodMat]);
+  foot.position.set(0, 0.36, -0.08); foot.rotation.x = 0.16; g.add(foot);
+  for (const x of [-0.55, 0.55])
+    g.add(tube(V3(x, 0.3, 0.08), V3(x, 0.52, -0.34), 0.022, frameMat));
+  const step = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.2), lam(0x37474f));
+  step.position.set(0, 0.3, -1.02); g.add(step);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.15),
+    new THREE.MeshLambertMaterial({ map: signTex('ঢাকা-১২৩৪', '#f5f5f5', '#c62828') }));
+  plate.position.set(0, 0.46, -1.13); plate.rotation.y = Math.PI; g.add(plate);
+  // driver: check shirt, lungi, gamchha on head, sandals
   const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.34), lam(0x3e2723));
-  saddle.position.set(0, 0.98, 0.28); g.add(saddle);
-  const driver = makePerson(isPlayer ? 0xffca28 : pick(shirtCols), pick([0x1565c0, 0x2e7d32, 0x6a1b9a, 0x00838f]));
-  driver.position.set(0, 0.42, 0.28);
+  saddle.position.set(0, 1.0, 0.26); g.add(saddle);
+  g.add(tube(V3(0, 0.94, 0.26), V3(0, 1.0, 0.26), 0.03, chromeMat));
+  const driver = makePerson(0xffffff, 0x2e9e4f, null, {
+    shirtMat: isPlayer
+      ? new THREE.MeshLambertMaterial({ map: checkShirtTex })
+      : lam(pick(shirtCols)),
+    pantsMat: new THREE.MeshLambertMaterial({ map: lungiTex }),
+    lungi: true, gamchha: true, sandals: true
+  });
+  driver.position.set(0, 0.44, 0.26);
   driver.scale.setScalar(0.92);
   const du = driver.userData;
   du.legL.rotation.x = -1.15; du.legR.rotation.x = -0.55;
@@ -526,14 +874,14 @@ function makeRickshaw(isPlayer = false) {
   g.add(driver);
   // passenger (hidden until pickup)
   const passenger = makePerson(pick(shirtCols), 0x37474f);
-  passenger.position.set(0, 0.52, -0.58);
+  passenger.position.set(0, 0.56, -0.58);
   passenger.scale.setScalar(0.92);
   passenger.userData.legL.rotation.x = -1.35;
   passenger.userData.legR.rotation.x = -1.35;
   passenger.visible = false;
   g.add(passenger);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  g.userData = { wheels, driver, passenger, pedalPhase: rand(0, 6) };
+  g.userData = { wheels, driver, passenger, crank, pedalPhase: rand(0, 6) };
   return g;
 }
 
@@ -704,6 +1052,7 @@ function updateTraffic(dt, playerPos) {
       u.pedalPhase += v.speed * dt * 2.4;
       u.driver.userData.legL.rotation.x = -0.85 + Math.sin(u.pedalPhase) * 0.4;
       u.driver.userData.legR.rotation.x = -0.85 + Math.sin(u.pedalPhase + Math.PI) * 0.4;
+      if (u.crank) u.crank.rotation.x = -u.pedalPhase;
     }
     v.nearCd = Math.max(0, v.nearCd - dt);
   }
@@ -1170,6 +1519,7 @@ function updatePlayer(dt) {
   const pedaling = Math.abs(player.speed) > 0.3;
   u.driver.userData.legL.rotation.x = pedaling ? -0.85 + Math.sin(u.pedalPhase) * 0.42 : -0.95;
   u.driver.userData.legR.rotation.x = pedaling ? -0.85 + Math.sin(u.pedalPhase + Math.PI) * 0.42 : -0.75;
+  if (u.crank) u.crank.rotation.x = -u.pedalPhase;
   if (windGain) windGain.gain.value = clamp(Math.abs(player.speed) / 12, 0, 1) * 0.05;
 }
 
@@ -1220,6 +1570,11 @@ function updateCamera(dt) {
     desired = V3(player.pos.x + Math.sin(t) * 17, 7.5, player.pos.z + Math.cos(t) * 17);
     look = player.pos.clone().setY(1.4);
     camPos.lerp(desired, clamp(dt * 1.6, 0, 1));
+  } else if (game.camMode === 2) {
+    const right = V3(fwd.z, 0, -fwd.x);
+    desired = player.pos.clone().addScaledVector(right, 6.4).addScaledVector(fwd, 1.2).setY(2.3);
+    look = player.pos.clone().setY(1.05);
+    camPos.lerp(desired, clamp(dt * 6, 0, 1));
   } else if (game.camMode === 0) {
     desired = player.pos.clone().addScaledVector(fwd, -9.6).setY(4.7);
     look = player.pos.clone().addScaledVector(fwd, 6.5).setY(1.35);
@@ -1321,6 +1676,7 @@ requestAnimationFrame(animate);
 if (game.demo) {
   const cam = new URLSearchParams(location.search).get('cam');
   if (cam === 'top') game.camMode = 1;
+  if (cam === 'side') game.camMode = 2;
   startGame();
 }
 window.__game = {
