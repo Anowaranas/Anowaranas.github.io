@@ -1,7 +1,7 @@
-// ঢাকার রিকশাওয়ালা v0.2 — Three.js ওয়েব গেম
+// ঢাকার রিকশাওয়ালা v0.3 — Three.js ওয়েব গেম
 import * as THREE from './lib/three.module.min.js';
 
-const VERSION = 'v0.2';
+const VERSION = 'v0.3';
 const BN = '০১২৩৪৫৬৭৮৯';
 const toBn = n => String(Math.round(n)).replace(/\d/g, d => BN[d]);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -22,9 +22,9 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87c5e8);
-scene.fog = new THREE.Fog(0x9fd0ec, 120, 420);
+scene.fog = new THREE.Fog(0x9fd0ec, 150, 560);
 
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 900);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 1400);
 
 const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x8a9a6a, 0.95);
 scene.add(hemi);
@@ -43,28 +43,30 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// ---------------- Track spline (Uttara -> Farmgate -> Shahbag -> Gulistan loop) ----------------
-const ctrl = [
-  [0, -185], [75, -178], [140, -150], [178, -95], [188, -28], [172, 45],
-  [140, 105], [90, 152], [32, 178], [-42, 184], [-112, 162], [-166, 112],
-  [-188, 42], [-182, -42], [-155, -112], [-92, -160], [-38, -180]
+// ---------------- Real route: Uttara House Building -> Gulistan ----------------
+// Real distance ~19.5 km, length scale 1:5 => ~3.9 km in game.
+// Road width / lanes / divider / footpath are real metres (1:1).
+const ROUTE_POINTS = [
+  [0, 0], [22, -350], [45, -700], [12, -1000], [-35, -1300], [-18, -1600],
+  [18, -1900], [35, -2200], [12, -2450], [-20, -2700], [-35, -3000],
+  [-18, -3300], [12, -3600], [28, -3900]
 ].map(([x, z]) => new THREE.Vector3(x, 0, z));
-const curve = new THREE.CatmullRomCurve3(ctrl, true, 'centripetal', 0.6);
+const curve = new THREE.CatmullRomCurve3(ROUTE_POINTS, false, 'centripetal', 0.5);
 const TRACK_LEN = curve.getLength();
 const SAMPLE_STEP = 2;
 const N_SAMPLES = Math.floor(TRACK_LEN / SAMPLE_STEP);
 const samples = [];
-for (let i = 0; i < N_SAMPLES; i++) {
-  const u = i / N_SAMPLES;
+for (let i = 0; i <= N_SAMPLES; i++) {
+  const u = Math.min(1, i / N_SAMPLES);
   const pos = curve.getPointAt(u);
   const tan = curve.getTangentAt(u); tan.y = 0; tan.normalize();
   const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
   samples.push({ pos, tan, right, s: i * SAMPLE_STEP });
 }
 function sampleAt(s) {
-  s = ((s % TRACK_LEN) + TRACK_LEN) % TRACK_LEN;
-  const f = s / SAMPLE_STEP, i = Math.floor(f) % N_SAMPLES, j = (i + 1) % N_SAMPLES, t = f - Math.floor(f);
-  const a = samples[i], b = samples[j];
+  s = clamp(s, 0, TRACK_LEN - 0.01);
+  const f = s / SAMPLE_STEP, i = Math.min(Math.floor(f), N_SAMPLES - 1), t = f - i;
+  const a = samples[i], b = samples[i + 1];
   return {
     pos: a.pos.clone().lerp(b.pos, t),
     tan: a.tan.clone().lerp(b.tan, t).normalize(),
@@ -76,15 +78,61 @@ function pointAt(s, offset, y = 0) {
   const sm = sampleAt(s);
   return sm.pos.addScaledVector(sm.right, offset).setY(y);
 }
+// Airport Road: 4+4 lanes x 3.65 m + divider = half width 15.35 m.
+// Kazi Nazrul Islam Avenue: 3+3 lanes, half width 11.95 m.
+function halfRoad(s) {
+  if (s < 2650) return 15.35;
+  if (s > 3000) return 11.95;
+  return lerp(15.35, 11.95, (s - 2650) / 350);
+}
+function dividerHalf(s) { return s < 2850 ? 0.75 : 1.0; }
+// laneT 0 = leftmost (slow) lane, 1 = lane beside divider (fast)
+function laneMag(s, laneT) {
+  return lerp(halfRoad(s) - 1.9, dividerHalf(s) + 1.85, laneT);
+}
 const AREAS = [
-  { name: 'উত্তরা', from: 0.0 }, { name: 'ফার্মগেট', from: 0.27 },
-  { name: 'শাহবাগ', from: 0.52 }, { name: 'গুলিস্তান', from: 0.76 }
+  { name: 'উত্তরা', fromS: 0 }, { name: 'বিমানবন্দর', fromS: 620 },
+  { name: 'কুড়িল', fromS: 1220 }, { name: 'বনানী', fromS: 1620 },
+  { name: 'মহাখালী', fromS: 2020 }, { name: 'জাহাঙ্গীর গেট', fromS: 2380 },
+  { name: 'বিজয় সরণি', fromS: 2620 }, { name: 'ফার্মগেট', fromS: 2920 },
+  { name: 'কারওয়ান বাজার', fromS: 3080 }, { name: 'বাংলামোটর', fromS: 3240 },
+  { name: 'শাহবাগ', fromS: 3390 }, { name: 'টিএসসি · ঢাকা বিশ্ববিদ্যালয়', fromS: 3540 },
+  { name: 'প্রেসক্লাব · পল্টন', fromS: 3690 }, { name: 'গুলিস্তান', fromS: 3830 }
 ];
 function areaAt(s) {
-  const f = (((s % TRACK_LEN) + TRACK_LEN) % TRACK_LEN) / TRACK_LEN;
   let cur = AREAS[0];
-  for (const a of AREAS) if (f >= a.from) cur = a;
+  for (const a of AREAS) if (s >= a.fromS) cur = a;
   return cur.name;
+}
+const JUNCTIONS = [
+  [60, 'হাউস বিল্ডিং মোড়'], [700, 'বিমানবন্দর মোড়'], [1300, 'কুড়িল মোড়'],
+  [1750, 'বনানী মোড়'], [2200, 'মহাখালী মোড়'], [2450, 'জাহাঙ্গীর গেট'],
+  [2700, 'বিজয় সরণি মোড়'], [3000, 'ফার্মগেট মোড়'], [3150, 'কারওয়ান বাজার মোড়'],
+  [3300, 'বাংলামোটর মোড়'], [3460, 'শাহবাগ মোড়'], [3620, 'টিএসসি মোড়'],
+  [3760, 'প্রেসক্লাব মোড়'], [3880, 'গুলিস্তান মোড়']
+].map(([s, name], i) => ({ s, name, phase: i * 7.3 }));
+// main-road signal: green 18s, yellow 3s, red 12s
+function signalState(j, nowSec) {
+  const t = ((nowSec + j.phase) % 33 + 33) % 33;
+  return t < 18 ? 'green' : t < 21 ? 'yellow' : 'red';
+}
+// chunk visibility: only ~1 km of city around the player is drawn
+const CHUNK = 200;
+const chunkGroups = new Map();
+function chunkGroup(s) {
+  const key = Math.floor(clamp(s, 0, TRACK_LEN - 1) / CHUNK);
+  if (!chunkGroups.has(key)) {
+    const g = new THREE.Group();
+    scene.add(g);
+    chunkGroups.set(key, g);
+  }
+  return chunkGroups.get(key);
+}
+function addChunk(obj, s) { chunkGroup(s).add(obj); return obj; }
+function updateChunks(playerS) {
+  for (const [key, g] of chunkGroups) {
+    g.visible = Math.abs(key * CHUNK + CHUNK / 2 - playerS) < 470;
+  }
 }
 
 // ---------------- Canvas textures ----------------
@@ -96,21 +144,40 @@ function makeTex(w, h, draw) {
   t.anisotropy = 4;
   return t;
 }
-const roadTex = makeTex(512, 512, (g, w, h) => {
-  g.fillStyle = '#3c4046'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 2600; i++) {
-    g.fillStyle = `rgba(${randi(20, 90)},${randi(20, 90)},${randi(25, 95)},.5)`;
-    g.fillRect(rand(0, w), rand(0, h), 2, 2);
-  }
-  const u = off => (off + 7.5) / 15 * w;
-  g.fillStyle = '#f5f5f5';
-  g.fillRect(u(-7.15) - 3, 0, 6, h); g.fillRect(u(7.15) - 3, 0, 6, h); // edge lines
-  g.fillStyle = '#ffd54f';
-  g.fillRect(u(-0.35) - 3, 0, 6, h); g.fillRect(u(0.35) - 3, 0, 6, h); // center double yellow
-  g.fillStyle = '#eeeeee';
-  for (const off of [-3.5, 3.5]) g.fillRect(u(off) - 3, 30, 6, 190); // lane dashes
-});
-roadTex.wrapS = roadTex.wrapT = THREE.RepeatWrapping;
+function makeRoadTex(lanes, half, divHalf) {
+  const t = makeTex(1024, 512, (g, w, h) => {
+    g.fillStyle = '#3c4046'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5200; i++) {
+      g.fillStyle = `rgba(${randi(20, 90)},${randi(20, 90)},${randi(25, 95)},.5)`;
+      g.fillRect(rand(0, w), rand(0, h), 2, 2);
+    }
+    const u = off => (off + half) / (2 * half) * w;
+    // divider strip in the middle
+    g.fillStyle = '#6b7178';
+    g.fillRect(u(-divHalf), 0, u(divHalf) - u(-divHalf), h);
+    g.fillStyle = '#ffd54f';
+    g.fillRect(u(-divHalf) - 3, 0, 5, h); g.fillRect(u(divHalf) - 2, 0, 5, h);
+    // edge lines
+    g.fillStyle = '#f5f5f5';
+    g.fillRect(u(-half + 0.28) - 3, 0, 6, h); g.fillRect(u(half - 0.28) - 3, 0, 6, h);
+    // lane dashes (tile = 24 m, dash ~3.4 m)
+    g.fillStyle = '#eeeeee';
+    for (const side of [-1, 1]) for (let i = 1; i < lanes; i++) {
+      const off = side * (divHalf + i * 3.65);
+      g.fillRect(u(off) - 3, 24, 6, 72);
+      g.fillRect(u(off) - 3, 280, 6, 72);
+    }
+    // worn patches
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = 'rgba(25,27,30,.35)';
+      g.beginPath(); g.ellipse(rand(0, w), rand(0, h), rand(20, 70), rand(10, 30), 0, 0, 7); g.fill();
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+const roadTex4 = makeRoadTex(4, 15.35, 0.75);
+const roadTex3 = makeRoadTex(3, 11.95, 1.0);
 
 const walkTex = makeTex(256, 256, (g, w, h) => {
   g.fillStyle = '#b8b2a4'; g.fillRect(0, 0, w, h);
@@ -397,17 +464,25 @@ function busSideTex(color, route) {
   });
 }
 
-// ---------------- City building ----------------
+const skinMats = [new THREE.MeshLambertMaterial({ color: 0x8d5524 }),
+  new THREE.MeshLambertMaterial({ color: 0xa9713f }),
+  new THREE.MeshLambertMaterial({ color: 0x6b4423 })];
+const shirtCols = [0xef5350, 0x42a5f5, 0xffca28, 0x66bb6a, 0xab47bc, 0xff7043, 0x26a69a, 0xec407a];
+const darkGlass = new THREE.MeshLambertMaterial({ color: 0x263238 });
+// ---------------- City building (real route, chunked) ----------------
 const lam = c => new THREE.MeshLambertMaterial({ color: c });
-function ribbon(offA, offB, y, mat, vRepeat = 12) {
-  const step = 4, count = Math.floor(TRACK_LEN / step);
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+const headingOf = sm => Math.atan2(sm.tan.x, sm.tan.z);
+
+function ribbonRange(s0, s1, offAFn, offBFn, y, mat, vScale = 12) {
+  const step = 5, count = Math.max(1, Math.round((s1 - s0) / step));
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= count; i++) {
-    const s = i * step, sm = sampleAt(s);
-    const a = sm.pos.clone().addScaledVector(sm.right, offA);
-    const b = sm.pos.clone().addScaledVector(sm.right, offB);
+    const s = s0 + (s1 - s0) * i / count, sm = sampleAt(s);
+    const a = sm.pos.clone().addScaledVector(sm.right, offAFn(s));
+    const b = sm.pos.clone().addScaledVector(sm.right, offBFn(s));
     pos.push(a.x, y, a.z, b.x, y, b.z);
-    uv.push(0, s / vRepeat, 1, s / vRepeat);
+    uv.push(0, s / vScale, 1, s / vScale);
     if (i < count) {
       const k = i * 2;
       idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
@@ -419,32 +494,101 @@ function ribbon(offA, offB, y, mat, vRepeat = 12) {
   geo.setIndex(idx); geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
-  scene.add(mesh);
+  mesh.frustumCulled = false;
+  addChunk(mesh, (s0 + s1) / 2);
   return mesh;
 }
 
-// ground
+// ground along the whole route
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(1000, 1000),
+  new THREE.PlaneGeometry(900, TRACK_LEN + 500),
   new THREE.MeshLambertMaterial({ color: 0x7fae62 })
 );
-ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(0, -0.06, -TRACK_LEN / 2);
+ground.receiveShadow = true;
 scene.add(ground);
 
-ribbon(-7.5, 7.5, 0.02, new THREE.MeshLambertMaterial({ map: roadTex }), 12);
-ribbon(-10.6, -7.5, 0.07, new THREE.MeshLambertMaterial({ map: walkTex }), 6);
-ribbon(7.5, 10.6, 0.07, new THREE.MeshLambertMaterial({ map: walkTex }), 6);
+const roadMat4 = new THREE.MeshLambertMaterial({ map: roadTex4, side: THREE.DoubleSide });
+const roadMat3 = new THREE.MeshLambertMaterial({ map: roadTex3, side: THREE.DoubleSide });
+const walkMat = new THREE.MeshLambertMaterial({ map: walkTex, side: THREE.DoubleSide });
+const concreteMat = new THREE.MeshLambertMaterial({ color: 0xa8b0b5, side: THREE.DoubleSide });
+for (let s0 = 0; s0 < TRACK_LEN; s0 += CHUNK) {
+  const s1 = Math.min(TRACK_LEN, s0 + CHUNK);
+  ribbonRange(s0, s1, s => -halfRoad(s), s => halfRoad(s), 0.06,
+    s0 < 2750 ? roadMat4 : roadMat3, 24);
+  ribbonRange(s0, s1, s => -halfRoad(s) - 3.1, s => -halfRoad(s), 0.08, walkMat, 6);
+  ribbonRange(s0, s1, s => halfRoad(s), s => halfRoad(s) + 3.1, 0.08, walkMat, 6);
+  // Dhaka Elevated Expressway deck, east side of Airport Road
+  if (s1 > 650 && s0 < 2650) {
+    ribbonRange(Math.max(s0, 650), Math.min(s1, 2650),
+      () => 17.5, () => 28.5, 8.6, concreteMat, 24);
+    ribbonRange(Math.max(s0, 650), Math.min(s1, 2650),
+      () => 17.5, () => 17.9, 9.35, concreteMat, 24);
+  }
+  // Mohakhali flyover deck over the road (real width 17.9 m, 1:5 length)
+  if (s1 > 1990 && s0 < 2210) {
+    ribbonRange(Math.max(s0, 1990), Math.min(s1, 2210),
+      () => -8.95, () => 8.95, 7.2, concreteMat, 24);
+  }
+}
+// expressway + flyover pillars
+for (let s = 670; s < 2650; s += 42) {
+  const p = pointAt(s, 23);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 8.6, 9), lam(0xb0bec5));
+  pillar.position.set(p.x, 4.3, p.z);
+  addChunk(pillar, s);
+}
+for (let s = 2005; s < 2210; s += 30) {
+  for (const off of [-8.2, 8.2]) {
+    const p = pointAt(s, off);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 7.2, 9), lam(0xb0bec5));
+    pillar.position.set(p.x, 3.6, p.z);
+    addChunk(pillar, s);
+  }
+}
+// divider blocks (black/yellow), gaps at junctions
+{
+  const spots = [];
+  for (let s = 4; s < TRACK_LEN - 4; s += 5) {
+    if (JUNCTIONS.some(j => Math.abs(j.s - s) < 10)) continue;
+    spots.push(s);
+  }
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.62, 0.58, 2.2),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), spots.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+  const cols = [new THREE.Color(0x212121), new THREE.Color(0xffc107)];
+  spots.forEach((s, i) => {
+    const sm = sampleAt(s);
+    q.setFromEuler(new THREE.Euler(0, headingOf(sm), 0));
+    m4.compose(new THREE.Vector3(sm.pos.x, 0.31, sm.pos.z), q, one);
+    im.setMatrixAt(i, m4);
+    im.setColorAt(i, cols[i % 2]);
+  });
+  scene.add(im);
+}
 
-// buildings + shop signs
-const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-for (let s = 0; s < TRACK_LEN; s += rand(13, 19)) {
+// buildings + shop signs (density by area, gaps for landmarks/parks)
+function buildingSkip(s, side) {
+  if (JUNCTIONS.some(j => Math.abs(j.s - s) < 13)) return true;
+  if (side > 0 && s > 540 && s < 880) return true;          // airport terminal
+  if (s > 2330 && s < 2680) return true;                      // cantonment
+  if (side < 0 && s > 2720 && s < 2980) return true;          // parliament + lake
+  if (side < 0 && s > 3040 && s < 3220) return true;          // Bashundhara City
+  if (s > 3380 && s < 3540) return true;                      // Shahbag landmarks/flowers
+  if (s > 3540 && s < 3700) return true;                      // TSC / DU / Curzon
+  if (s > 3700) return true;                                  // press club..Gulistan landmarks
+  return false;
+}
+for (let s = 10; s < TRACK_LEN - 10; s += rand(13, 19)) {
   for (const side of [-1, 1]) {
-    if (Math.random() < 0.14) continue;
+    if (Math.random() < 0.13 || buildingSkip(s, side)) continue;
     const sm = sampleAt(s + rand(-3, 3));
-    const off = side * rand(17, 23);
     const w = rand(10, 17), d = rand(10, 16);
-    const areaF = s / TRACK_LEN;
-    const hgt = areaF < 0.27 ? rand(16, 44) : areaF > 0.76 ? rand(10, 26) : rand(12, 34);
+    const expresswaySide = side > 0 && s > 650 && s < 2650;
+    const off = side * (halfRoad(s) + 3.4 + w / 2 + rand(0, 4) + (expresswaySide ? 11 : 0));
+    const hgt = (s > 1500 && s < 2350) ? rand(20, 55)
+      : s > 2900 ? rand(12, 36) : rand(14, 40);
     const mat = pick(buildingMats).clone();
     mat.map = mat.map.clone();
     mat.map.repeat.set(Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(hgt / 10)));
@@ -452,138 +596,523 @@ for (let s = 0; s < TRACK_LEN; s += rand(13, 19)) {
     const b = new THREE.Mesh(boxGeo, [mat, mat, roofMat, roofMat, mat, mat]);
     b.scale.set(w, hgt, d);
     b.position.copy(sm.pos).addScaledVector(sm.right, off); b.position.y = hgt / 2;
-    b.rotation.y = Math.atan2(sm.tan.x, sm.tan.z) + (side > 0 ? 0 : Math.PI);
-    scene.add(b);
-    if (Math.random() < 0.55) {
+    b.rotation.y = headingOf(sm) + (side > 0 ? 0 : Math.PI);
+    addChunk(b, s);
+    const signChance = s < 2650 ? 0.28 : 0.62;
+    if (Math.random() < signChance) {
       const sign = new THREE.Mesh(new THREE.PlaneGeometry(rand(5.5, 8), 1.5), pick(SHOP_SIGNS));
-      sign.position.copy(sm.pos).addScaledVector(sm.right, side * 11.4);
+      sign.position.copy(sm.pos).addScaledVector(sm.right, side * (halfRoad(s) + 3.3));
       sign.position.y = 3.4;
-      sign.rotation.y = Math.atan2(sm.tan.x, sm.tan.z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      scene.add(sign);
+      sign.rotation.y = headingOf(sm) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      addChunk(sign, s);
     }
   }
 }
 
-// area name boards
-for (const area of AREAS) {
-  const s = area.from * TRACK_LEN + 6;
+// sign board helper (textured both faces)
+function signBoard(text, w, h, bg, fg) {
+  const tex = signTex(text, bg, fg);
+  const face = new THREE.MeshLambertMaterial({ map: tex });
+  const edge = lam(0x37474f);
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.28),
+    [edge, edge, edge, edge, face, face]);
+}
+function placeAt(obj, s, offset, y, rotY = 0) {
   const sm = sampleAt(s);
-  const board = new THREE.Mesh(
-    new THREE.BoxGeometry(9, 2.6, 0.3),
-    [lam(0x37474f), lam(0x37474f), lam(0x37474f), lam(0x37474f),
-     new THREE.MeshLambertMaterial({ map: signTex(area.name, '#0b6e4f') }),
-     new THREE.MeshLambertMaterial({ map: signTex(area.name, '#0b6e4f') })]
-  );
-  board.position.copy(sm.pos).addScaledVector(sm.right, -12.5); board.position.y = 5.2;
-  board.rotation.y = Math.atan2(sm.tan.x, sm.tan.z);
-  scene.add(board);
-  for (const dx of [-3.6, 3.6]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 5.2, 6), lam(0x546e7a));
-    pole.position.copy(board.position);
-    pole.position.x += Math.cos(board.rotation.y) * dx;
-    pole.position.z -= Math.sin(board.rotation.y) * dx;
-    pole.position.y = 2.6;
-    scene.add(pole);
+  obj.position.copy(sm.pos).addScaledVector(sm.right, offset);
+  obj.position.y = y;
+  obj.rotation.y = headingOf(sm) + rotY;
+  addChunk(obj, s);
+  return obj;
+}
+function bigBuilding(s, offset, w, h, d, mat, signText, signBg = '#0b6e4f') {
+  const sm = sampleAt(s);
+  const b = new THREE.Mesh(boxGeo, [mat, mat, roofMat, roofMat, mat, mat]);
+  b.scale.set(w, h, d);
+  b.position.copy(sm.pos).addScaledVector(sm.right, offset);
+  b.position.y = h / 2;
+  b.rotation.y = headingOf(sm) + Math.PI / 2;
+  addChunk(b, s);
+  if (signText) {
+    const sign = signBoard(signText, Math.min(w * 0.92, 30), 2.6, signBg);
+    placeAt(sign, s, offset - Math.sign(offset) * (d / 2 + 0.4), h - 2.2,
+      offset > 0 ? -Math.PI / 2 : Math.PI / 2);
+    sign.rotation.y = headingOf(sm) + (offset > 0 ? -Math.PI / 2 : Math.PI / 2);
   }
-  // zebra crossing
-  const zebra = new THREE.Group();
-  for (let i = -3; i <= 3; i++) {
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3.2), lam(0xf5f5f5));
-    stripe.rotation.x = -Math.PI / 2;
-    stripe.position.set(i * 2, 0.045, 0);
-    zebra.add(stripe);
-  }
-  zebra.position.copy(sm.pos); zebra.position.y = 0;
-  zebra.rotation.y = Math.atan2(sm.tan.x, sm.tan.z);
-  scene.add(zebra);
+  return b;
 }
 
-// metro pillars + elevated beam (Uttara -> Farmgate stretch)
+// junctions: cross road, zebra, area + direction boards, police box, signals
+const signalHeads = [];
+for (const j of JUNCTIONS) {
+  const sm = sampleAt(j.s);
+  const crossGrp = new THREE.Group();
+  const cross = new THREE.Mesh(new THREE.PlaneGeometry(96, 13), lam(0x3c4046));
+  cross.rotation.x = -Math.PI / 2;
+  cross.position.y = 0.015;
+  crossGrp.add(cross);
+  crossGrp.position.set(sm.pos.x, 0, sm.pos.z);
+  crossGrp.rotation.y = headingOf(sm);
+  addChunk(crossGrp, j.s);
+  for (const dz of [-10.5, 10.5]) {
+    const zebra = new THREE.Group();
+    for (let off = -halfRoad(j.s) + 1.2; off < halfRoad(j.s); off += 2.1) {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 3.4), lam(0xf5f5f5));
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(off, 0.045, 0);
+      zebra.add(stripe);
+    }
+    const zs = sampleAt(j.s + dz);
+    zebra.position.set(zs.pos.x, 0, zs.pos.z);
+    zebra.rotation.y = headingOf(zs);
+    addChunk(zebra, j.s);
+  }
+  const area = signBoard(areaAt(j.s + 30), 10, 2.7, '#0b6e4f');
+  placeAt(area, j.s + 16, -(halfRoad(j.s) + 5), 5.4);
+  for (const dx of [-3.8, 3.8]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 5.4, 6), lam(0x546e7a));
+    pole.position.copy(area.position);
+    pole.position.x += Math.cos(area.rotation.y) * dx;
+    pole.position.z -= Math.sin(area.rotation.y) * dx;
+    pole.position.y = 2.7;
+    addChunk(pole, j.s);
+  }
+  const remainKm = Math.max(0, (TRACK_LEN - j.s) * 5 / 1000);
+  const dirBoard = signBoard(`গুলিস্তান ${toBn(remainKm.toFixed(1).replace('.', '.'))} কিমি →`, 9, 2.1, '#14532d');
+  placeAt(dirBoard, j.s - 22, -(halfRoad(j.s) + 4.6), 4.4);
+  // traffic police box
+  const police = new THREE.Group();
+  const pbox = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 2.2),
+    [lam(0xf5f5f5), lam(0xf5f5f5), lam(0x1565c0), lam(0x1565c0),
+     new THREE.MeshLambertMaterial({ map: signTex('ট্রাফিক পুলিশ', '#1565c0') }), lam(0xf5f5f5)]);
+  pbox.position.y = 1.3; police.add(pbox);
+  const proof = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.18, 2.7), lam(0x1565c0));
+  proof.position.y = 2.75; police.add(proof);
+  placeAt(police, j.s + 10, -(halfRoad(j.s) + 4.4), 0);
+  // signals both directions
+  for (const dirSide of [-1, 1]) {
+    const sPos = j.s + (dirSide < 0 ? -9 : 9);
+    const grp = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 4.6, 6), lam(0x37474f));
+    pole.position.y = 2.3; grp.add(pole);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.5, 0.4), lam(0x212121));
+    head.position.y = 4.6; grp.add(head);
+    const mats = {};
+    [['red', 0xff1744, 5.08], ['yellow', 0xffc107, 4.6], ['green', 0x00e676, 4.12]]
+      .forEach(([name, col, y]) => {
+        const m = new THREE.MeshLambertMaterial({ color: 0x333333, emissive: 0x000000 });
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.17, 9, 7), m);
+        bulb.position.set(0, y, dirSide < 0 ? -0.24 : 0.24);
+        grp.add(bulb);
+        mats[name] = { m, col };
+      });
+    placeAt(grp, sPos, dirSide * (halfRoad(j.s) + 1.4), 0);
+    signalHeads.push({ junction: j, mats });
+  }
+}
+function updateSignals(nowSec) {
+  for (const sh of signalHeads) {
+    const state = signalState(sh.junction, nowSec);
+    for (const name of ['red', 'yellow', 'green']) {
+      const { m, col } = sh.mats[name];
+      if (name === state) { m.color.set(col); m.emissive.set(col); }
+      else { m.color.set(0x333333); m.emissive.set(0x000000); }
+    }
+  }
+}
+
+// bus stops
+for (let s = 260; s < TRACK_LEN - 120; s += 420) {
+  const side = (Math.round(s / 420) % 2) ? -1 : 1;
+  const grp = new THREE.Group();
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.16, 2), lam(0x0b6e4f));
+  roof.position.y = 2.7; grp.add(roof);
+  for (const dx of [-2.9, 2.9]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.7, 6), lam(0x546e7a));
+    pole.position.set(dx, 1.35, -0.8); grp.add(pole);
+  }
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.12, 0.55), lam(0x8d6e63));
+  bench.position.y = 0.62; grp.add(bench);
+  const sign = signBoard('বাসস্টপ', 3.4, 1.05, '#1565c0');
+  sign.position.y = 3.45; grp.add(sign);
+  placeAt(grp, s, side * (halfRoad(s) + 2.1), 0);
+}
+
+// foot overbridges
+for (const s of [3000, 3460, 3845]) {
+  const grp = new THREE.Group();
+  const span = 2 * (halfRoad(s) + 4.5);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 0.35, 2.6), lam(0x90a4ae));
+  deck.position.y = 5.9; grp.add(deck);
+  for (const dz of [-1.2, 1.2]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.09, 0.09), lam(0x546e7a));
+    rail.position.set(0, 7.0, dz); grp.add(rail);
+    for (let x = -span / 2; x <= span / 2; x += 2.4) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.1, 5), lam(0x546e7a));
+      post.position.set(x, 6.45, dz); grp.add(post);
+    }
+  }
+  for (const side of [-1, 1]) {
+    const stair = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 2.4), lam(0xa8b0b5));
+    stair.position.set(side * (span / 2 + 2.6), 3.1, 0);
+    stair.rotation.z = side * 0.72;
+    grp.add(stair);
+  }
+  const sign = signBoard('ফুটওভার ব্রিজ', 7, 1.5, '#37474f');
+  sign.position.y = 7.6; grp.add(sign);
+  placeAt(grp, s + 26, 0, 0);
+}
+
+// metro rail: Farmgate -> Gulistan only (real MRT-6 stretch on this route)
+const METRO_STATIONS = [
+  [3000, 'ফার্মগেট স্টেশন'], [3150, 'কারওয়ান বাজার স্টেশন'],
+  [3460, 'শাহবাগ স্টেশন'], [3620, 'ঢাকা বিশ্ববিদ্যালয় স্টেশন'],
+  [3760, 'বাংলাদেশ সচিবালয় স্টেশন']
+];
 {
   const pillarMat = lam(0xb0bec5), beamMat = lam(0x90a4ae);
   let prevTop = null;
-  for (let s = 0; s <= TRACK_LEN * 0.4; s += 24) {
+  for (let s = 2960; s <= 3900; s += 30) {
     const sm = sampleAt(s);
-    const base = sm.pos.clone().addScaledVector(sm.right, 9.6);
-    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 9, 10), pillarMat);
-    pillar.position.set(base.x, 4.5, base.z);
-    scene.add(pillar);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.8, 2.2), beamMat);
-    cap.position.set(base.x, 9.2, base.z);
-    cap.rotation.y = Math.atan2(sm.tan.x, sm.tan.z);
-    scene.add(cap);
-    const top = new THREE.Vector3(base.x, 9.9, base.z);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, 9.4, 10), pillarMat);
+    pillar.position.set(sm.pos.x, 4.7, sm.pos.z);
+    addChunk(pillar, s);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.8, 2.4), beamMat);
+    cap.position.set(sm.pos.x, 9.7, sm.pos.z);
+    cap.rotation.y = headingOf(sm);
+    addChunk(cap, s);
+    const top = new THREE.Vector3(sm.pos.x, 10.35, sm.pos.z);
     if (prevTop) {
       const len = top.distanceTo(prevTop);
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.7, len + 0.5), beamMat);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.55, len + 0.6), beamMat);
       beam.position.copy(top).lerp(prevTop, 0.5);
       beam.lookAt(top.x, top.y, top.z);
-      scene.add(beam);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, len + 0.5), lam(0x607d8b));
-      rail.position.copy(beam.position); rail.position.y += 0.5;
-      rail.rotation.copy(beam.rotation);
-      scene.add(rail);
+      addChunk(beam, s - 15);
     }
     prevTop = top;
   }
-  // station sign
-  const sm = sampleAt(TRACK_LEN * 0.1);
-  const st = new THREE.Mesh(new THREE.PlaneGeometry(10, 2),
-    new THREE.MeshLambertMaterial({ map: signTex('উত্তরা মেট্রো স্টেশন', '#1565c0') }));
-  st.position.copy(sm.pos).addScaledVector(sm.right, 9.6); st.position.y = 7.6;
-  st.rotation.y = Math.atan2(sm.tan.x, sm.tan.z) - Math.PI / 2;
-  scene.add(st);
+  for (const [s, name] of METRO_STATIONS) {
+    const grp = new THREE.Group();
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(8.6, 1.1, 72), lam(0xcfd8dc));
+    platform.position.y = 9.9; grp.add(platform);
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(7.4, 2.6, 64),
+      new THREE.MeshLambertMaterial({ color: 0x90caf9, transparent: true, opacity: 0.75 }));
+    hall.position.y = 11.7; grp.add(hall);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.35, 70), lam(0x2e7d32));
+    roof.position.y = 13.25; grp.add(roof);
+    const sign = signBoard(name, 15, 2.1, '#1565c0');
+    sign.position.set(-4.45, 11.9, 0); sign.rotation.y = -Math.PI / 2; grp.add(sign);
+    const sign2 = signBoard(name, 15, 2.1, '#1565c0');
+    sign2.position.set(4.45, 11.9, 0); sign2.rotation.y = Math.PI / 2; grp.add(sign2);
+    placeAt(grp, s, 0, 0);
+  }
+}
+// moving metro train
+const metroTrain = new THREE.Group();
+{
+  for (let i = 0; i < 4; i++) {
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.9, 17.5), lam(0xeceff1));
+    body.position.y = 1.65; car.add(body);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.75, 17.56), lam(0x2e7d32));
+    stripe.position.y = 1.15; car.add(stripe);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.85, 16.8), darkGlass);
+    win.position.y = 2.25; car.add(win);
+    car.position.z = i * 18.4 - 27.6;
+    metroTrain.add(car);
+  }
+  scene.add(metroTrain);
+}
+let metroS = 3100, metroDir = 1;
+function updateMetro(dt) {
+  metroS += metroDir * 15 * dt;
+  if (metroS > 3860) { metroS = 3860; metroDir = -1; }
+  if (metroS < 3020) { metroS = 3020; metroDir = 1; }
+  const sm = sampleAt(metroS);
+  const off = metroDir > 0 ? -1.85 : 1.85;
+  metroTrain.position.copy(sm.pos).addScaledVector(sm.right, off);
+  metroTrain.position.y = 10.65;
+  metroTrain.rotation.y = Math.atan2(sm.tan.x * metroDir, sm.tan.z * metroDir);
+  metroTrain.visible = Math.abs(metroS - player.s) < 620;
 }
 
-// trees + lamp posts (instanced for performance)
+// ---------------- Landmarks ----------------
+// Uttara start gantry + Rajlaxmi
+{
+  const gantry = signBoard('উত্তরা · হাউস বিল্ডিং', 17, 2.8, '#0b6e4f');
+  placeAt(gantry, 34, 0, 7.6);
+  for (const off of [-(halfRoad(34) + 1), halfRoad(34) + 1]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 7.6, 7), lam(0x546e7a));
+    placeAt(pole, 34, off, 3.8);
+  }
+  bigBuilding(150, -(halfRoad(150) + 26), 34, 24, 22, buildingMats[1], 'রাজলক্ষ্মী কমপ্লেক্স');
+}
+// Airport terminal, tower, Balaka sculpture, plane
+{
+  bigBuilding(700, 62, 95, 15, 30, buildingMats[1],
+    'হযরত শাহজালাল আন্তর্জাতিক বিমানবন্দর', '#1565c0');
+  const tower = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, 36, 10), lam(0xeceff1));
+  shaft.position.y = 18; tower.add(shaft);
+  const cab = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 4.2, 4.4, 10), darkGlass);
+  cab.position.y = 38; tower.add(cab);
+  placeAt(tower, 790, 66, 0);
+  const plane = new THREE.Group();
+  const fus = new THREE.Mesh(new THREE.CapsuleGeometry(2.1, 26, 4, 10), lam(0xf5f5f5));
+  fus.rotation.z = Math.PI / 2; fus.position.y = 3.4; plane.add(fus);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(7, 0.35, 26), lam(0xcfd8dc));
+  wing.position.y = 3.1; plane.add(wing);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(4.6, 6.5, 0.4), lam(0x0b6e4f));
+  tail.position.set(-15.5, 6.6, 0); plane.add(tail);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1.7, 18), lam(0xc62828));
+  disc.position.set(-15.5, 6.8, 0.25); plane.add(disc);
+  placeAt(plane, 590, 74, 0, 0.5);
+  const balaka = new THREE.Group();
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4, 2.2, 10), lam(0xb0bec5));
+  ped.position.y = 1.1; balaka.add(ped);
+  for (const rz of [-0.85, 0.85]) {
+    const wingB = new THREE.Mesh(new THREE.ConeGeometry(1.5, 9.5, 6), lam(0xeceff1));
+    wingB.position.set(rz * 3.4, 6.4, 0);
+    wingB.rotation.z = rz;
+    balaka.add(wingB);
+  }
+  const bodyB = new THREE.Mesh(new THREE.CapsuleGeometry(0.9, 4.6, 4, 8), lam(0xf5f5f5));
+  bodyB.rotation.z = 1.1; bodyB.position.y = 4.6; balaka.add(bodyB);
+  placeAt(balaka, 660, -(halfRoad(660) + 13), 0);
+  const balakaSign = signBoard('বলাকা ভাস্কর্য', 8, 1.7, '#37474f');
+  placeAt(balakaSign, 660, -(halfRoad(660) + 8), 3.1);
+}
+// Kuril flyover (crossing) + Banani overpass
+for (const [s, name] of [[1300, 'কুড়িল ফ্লাইওভার'], [1750, 'বনানী ওভারপাস']]) {
+  const grp = new THREE.Group();
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(105, 1.1, 15), concreteMat);
+  deck.position.y = 7.8; grp.add(deck);
+  for (const dx of [-38, -14, 14, 38]) {
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.2, 7.8, 9), lam(0xb0bec5));
+    pillar.position.set(dx, 3.9, 0); grp.add(pillar);
+  }
+  for (const side of [-1, 1]) {
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(34, 0.9, 9), concreteMat);
+    ramp.position.set(side * 66, 4.1, 10);
+    ramp.rotation.z = -side * 0.21;
+    grp.add(ramp);
+  }
+  const sign = signBoard(name, 13, 2.1, '#37474f');
+  sign.position.set(0, 9.6, -7.8); grp.add(sign);
+  placeAt(grp, s, 0, 0);
+}
+// Mohakhali flyover sign + bus terminal
+{
+  const sign = signBoard('মহাখালী ফ্লাইওভার', 14, 2.2, '#37474f');
+  placeAt(sign, 1986, 0, 9.4);
+  bigBuilding(2280, halfRoad(2280) + 30, 40, 13, 24, buildingMats[3], 'মহাখালী বাস টার্মিনাল', '#ef6c00');
+}
+// Cantonment walls + Jahangir Gate
+for (let s0 = 2340; s0 < 2680; s0 += CHUNK) {
+  for (const side of [-1, 1]) {
+    ribbonRange(s0, Math.min(s0 + CHUNK, 2680),
+      s => side * (halfRoad(s) + 3.4), s => side * (halfRoad(s) + 3.9), 1.35,
+      new THREE.MeshLambertMaterial({ color: 0x9db38a, side: THREE.DoubleSide }), 12);
+  }
+}
+{
+  const gate = new THREE.Group();
+  for (const dx of [-6, 6]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(2.2, 8.5, 2.2), lam(0xe8dcc8));
+    post.position.set(dx, 4.25, 0); gate.add(post);
+  }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(15.5, 2.2, 2.4), lam(0x2e7d32));
+  top.position.y = 9.2; gate.add(top);
+  const sign = signBoard('জাহাঙ্গীর গেট · সেনানিবাস', 13, 1.9, '#1b5e20');
+  sign.position.y = 9.2; gate.add(sign);
+  placeAt(gate, 2450, -(halfRoad(2450) + 11), 0, Math.PI / 2);
+}
+// National Parliament (west, with lake)
+{
+  const lake = new THREE.Mesh(new THREE.PlaneGeometry(46, 150),
+    new THREE.MeshLambertMaterial({ color: 0x4fc3f7 }));
+  lake.rotation.x = -Math.PI / 2;
+  const lakePos = pointAt(2850, -52);
+  lake.position.set(lakePos.x, 0.04, lakePos.z);
+  addChunk(lake, 2850);
+  const grp = new THREE.Group();
+  const conc = lam(0xcbbfa8), conc2 = lam(0xb8a888);
+  const main = new THREE.Mesh(new THREE.BoxGeometry(64, 27, 44), conc);
+  main.position.y = 13.5; grp.add(main);
+  for (const [x, z, r, h] of [[-24, -14, 8, 34], [24, -14, 8, 34], [-24, 14, 7, 30], [24, 14, 7, 30], [0, 0, 11, 38]]) {
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 14), conc2);
+    cyl.position.set(x, h / 2, z); grp.add(cyl);
+  }
+  for (let i = -2; i <= 2; i++) {
+    const tri = new THREE.Mesh(new THREE.ConeGeometry(5.5, 12, 3), lam(0x37474f));
+    tri.position.set(i * 13, 15, 22.4);
+    tri.rotation.x = Math.PI;
+    grp.add(tri);
+    const circ = new THREE.Mesh(new THREE.CircleGeometry(3.6, 18), lam(0x37474f));
+    circ.position.set(i * 13 + 6.5, 8.5, 22.4);
+    grp.add(circ);
+  }
+  placeAt(grp, 2850, -102, 0, Math.PI / 2);
+  const sign = signBoard('জাতীয় সংসদ ভবন', 15, 2.4, '#37474f');
+  placeAt(sign, 2850, -(halfRoad(2850) + 7), 4.2);
+}
+// Farmgate / Karwan Bazar landmarks
+{
+  bigBuilding(3030, -(halfRoad(3030) + 24), 26, 17, 20, buildingMats[2], 'আনন্দ সিনেমা হল', '#c62828');
+  bigBuilding(3120, -(halfRoad(3120) + 42), 52, 30, 34, buildingMats[4], 'বসুন্ধরা সিটি', '#ad1457');
+  bigBuilding(3190, halfRoad(3190) + 40, 34, 38, 28, buildingMats[0], 'হোটেল সোনারগাঁও', '#6d4c41');
+  bigBuilding(3300, halfRoad(3300) + 28, 30, 46, 24, buildingMats[5], 'বাংলামোটর', '#4527a0');
+}
+// Shahbag: museum, BIRDEM, flower shops
+{
+  bigBuilding(3430, halfRoad(3430) + 30, 38, 19, 26, buildingMats[0], 'জাতীয় জাদুঘর', '#6d4c41');
+  bigBuilding(3500, -(halfRoad(3500) + 32), 34, 34, 26, buildingMats[1], 'বারডেম হাসপাতাল', '#1565c0');
+  const flowerCols = [0xef5350, 0xffca28, 0xec407a, 0xab47bc, 0xff7043, 0x66bb6a];
+  for (let s = 3395; s < 3535; s += 11) {
+    for (const side of [-1, 1]) {
+      if (Math.random() < 0.25) continue;
+      const stall = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.15, 2.2), lam(pick(flowerCols)));
+      box.position.y = 0.72; stall.add(box);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.14, 2.9), lam(pick(flowerCols)));
+      canopy.position.y = 2.75; canopy.rotation.x = 0.16; stall.add(canopy);
+      for (let i = 0; i < 7; i++) {
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.3, 7, 6), lam(pick(flowerCols)));
+        fl.position.set(rand(-2, 2), 1.45, rand(-0.8, 0.8));
+        stall.add(fl);
+      }
+      placeAt(stall, s + rand(-2, 2), side * (halfRoad(s) + 4.6), 0);
+    }
+  }
+  const fsign = signBoard('শাহবাগ ফুলের দোকান', 12, 2, '#ad1457');
+  placeAt(fsign, 3460, -(halfRoad(3460) + 6.5), 4.4);
+}
+// TSC, Raju sculpture, Curzon Hall, Bangla Academy
+{
+  bigBuilding(3600, -(halfRoad(3600) + 30), 36, 13, 24, buildingMats[6], 'টিএসসি · ঢাকা বিশ্ববিদ্যালয়', '#0b6e4f');
+  const raju = new THREE.Group();
+  const ped = new THREE.Mesh(new THREE.BoxGeometry(6, 1.6, 6), lam(0x8d8577));
+  ped.position.y = 0.8; raju.add(ped);
+  for (let i = 0; i < 5; i++) {
+    const fig = makePerson(pick(shirtCols), 0x37474f);
+    fig.position.set((i - 2) * 1.15, 1.6, rand(-0.8, 0.8));
+    fig.scale.setScalar(1.25);
+    fig.userData.armL.rotation.z = 2.7; fig.userData.armR.rotation.z = -2.7;
+    raju.add(fig);
+  }
+  placeAt(raju, 3648, -(halfRoad(3648) + 9), 0);
+  const rsign = signBoard('রাজু ভাস্কর্য', 9, 1.8, '#37474f');
+  placeAt(rsign, 3648, -(halfRoad(3648) + 6), 3.6);
+  const curzon = new THREE.Group();
+  const red = lam(0xa63a2e);
+  const main = new THREE.Mesh(new THREE.BoxGeometry(46, 17, 24), red);
+  main.position.y = 8.5; curzon.add(main);
+  for (const dx of [-17, 0, 17]) {
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(dx === 0 ? 7.5 : 5.5, 12, 9), lam(0xf5f0e6));
+    dome.position.set(dx, 18.5, 0); curzon.add(dome);
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(dx === 0 ? 6.4 : 4.7, dx === 0 ? 6.4 : 4.7, 3.4, 12), red);
+    drum.position.set(dx, 16.4, 0); curzon.add(drum);
+  }
+  placeAt(curzon, 3610, halfRoad(3610) + 38, 0, Math.PI / 2);
+  const csign = signBoard('কার্জন হল', 11, 2.1, '#7f1d1d');
+  placeAt(csign, 3610, halfRoad(3610) + 7, 4.2);
+  bigBuilding(3680, -(halfRoad(3680) + 30), 32, 12, 22, buildingMats[3], 'বাংলা একাডেমি', '#4527a0');
+}
+// Press Club, Secretariat, Baitul Mukarram, stadium, Gulistan end
+{
+  bigBuilding(3745, -(halfRoad(3745) + 28), 30, 16, 22, buildingMats[1], 'জাতীয় প্রেসক্লাব', '#37474f');
+  bigBuilding(3775, halfRoad(3775) + 40, 58, 30, 30, buildingMats[0], 'বাংলাদেশ সচিবালয়', '#14532d');
+  const mosque = new THREE.Group();
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(27, 25, 27), lam(0xe8e2d4));
+  cube.position.y = 12.5; mosque.add(cube);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(27.4, 3.2, 27.4), lam(0x0b6e4f));
+  band.position.y = 22.5; mosque.add(band);
+  const minaret = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.1, 44, 9), lam(0xf5f0e6));
+  minaret.position.set(19, 22, 10); mosque.add(minaret);
+  const mtop = new THREE.Mesh(new THREE.ConeGeometry(2.6, 6, 9), lam(0x0b6e4f));
+  mtop.position.set(19, 47, 10); mosque.add(mtop);
+  placeAt(mosque, 3835, -(halfRoad(3835) + 34), 0);
+  const msign = signBoard('বায়তুল মোকাররম মসজিদ', 15, 2.3, '#0b6e4f');
+  placeAt(msign, 3835, -(halfRoad(3835) + 7), 4.2);
+  const stadium = new THREE.Group();
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(30, 34, 19, 22, 1, true),
+    new THREE.MeshLambertMaterial({ color: 0xd7dde2, side: THREE.DoubleSide }));
+  bowl.scale.set(1.45, 1, 1); bowl.position.y = 9.5; stadium.add(bowl);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(30, 1.1, 6, 26), lam(0x90a4ae));
+  rim.rotation.x = Math.PI / 2; rim.scale.set(1.45, 1, 1); rim.position.y = 19; stadium.add(rim);
+  placeAt(stadium, 3870, halfRoad(3870) + 58, 0);
+  const ssign = signBoard('বঙ্গবন্ধু জাতীয় স্টেডিয়াম', 16, 2.4, '#1565c0');
+  placeAt(ssign, 3870, halfRoad(3870) + 8, 4.4);
+  const endSign = signBoard('গুলিস্তান · রুট শেষ', 17, 2.9, '#0b6e4f');
+  placeAt(endSign, 3892, 0, 7.8);
+  for (const off of [-(halfRoad(3892) + 1), halfRoad(3892) + 1]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 7.8, 7), lam(0x546e7a));
+    placeAt(pole, 3892, off, 3.9);
+  }
+  const hanif = signBoard('হানিফ ফ্লাইওভার →', 12, 2.1, '#37474f');
+  placeAt(hanif, 3852, halfRoad(3852) + 6, 4.6);
+}
+
+// trees + lamp posts (instanced along whole route)
 {
   const treeSpots = [];
-  for (let s = 6; s < TRACK_LEN; s += rand(15, 24)) {
+  for (let s = 14; s < TRACK_LEN - 10; s += rand(15, 25)) {
+    if (JUNCTIONS.some(j => Math.abs(j.s - s) < 11)) continue;
     const side = Math.random() < 0.5 ? -1 : 1;
-    treeSpots.push(pointAt(s, side * 9.4));
+    treeSpots.push(pointAt(s, side * (halfRoad(s) + 1.9)));
+  }
+  // Suhrawardy Udyan + cantonment extra trees
+  for (let i = 0; i < 70; i++) {
+    const s = rand(3520, 3700);
+    treeSpots.push(pointAt(s, -(halfRoad(s) + rand(6, 42))));
+  }
+  for (let i = 0; i < 50; i++) {
+    const s = rand(2350, 2670);
+    treeSpots.push(pointAt(s, (Math.random() < 0.5 ? -1 : 1) * (halfRoad(s) + rand(6, 30))));
   }
   const trunkIM = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.14, 0.2, 1.8, 6), lam(0x6d4c41), treeSpots.length);
   const leafIM = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(1.25, 8, 6), new THREE.MeshLambertMaterial({ color: 0xffffff }), treeSpots.length);
+    new THREE.SphereGeometry(1.35, 8, 6),
+    new THREE.MeshLambertMaterial({ color: 0xffffff }), treeSpots.length);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   const leafCols = [new THREE.Color(0x2e7d32), new THREE.Color(0x43a047), new THREE.Color(0x388e3c)];
   treeSpots.forEach((p, i) => {
     m4.compose(new THREE.Vector3(p.x, 0.9, p.z), q, sc.set(1, 1, 1));
     trunkIM.setMatrixAt(i, m4);
-    const s = rand(0.85, 1.35);
-    m4.compose(new THREE.Vector3(p.x, rand(2.6, 3.4), p.z), q, sc.set(s, s, s));
+    const scv = rand(0.9, 1.6);
+    m4.compose(new THREE.Vector3(p.x, rand(2.7, 3.7), p.z), q, sc.set(scv, scv, scv));
     leafIM.setMatrixAt(i, m4);
     leafIM.setColorAt(i, pick(leafCols));
   });
   scene.add(trunkIM); scene.add(leafIM);
 
   const lampSpots = [];
-  for (let s = 10; s < TRACK_LEN; s += 32) {
+  for (let s = 18; s < TRACK_LEN; s += 38) {
     for (const side of [-1, 1]) {
-      const sm = sampleAt(s);
       lampSpots.push({
-        pole: sm.pos.clone().addScaledVector(sm.right, side * 8.4),
-        bulb: sm.pos.clone().addScaledVector(sm.right, side * 7.6)
+        pole: pointAt(s, side * (halfRoad(s) + 0.9)),
+        bulb: pointAt(s, side * (halfRoad(s) - 0.2))
       });
     }
   }
   const poleIM = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.09, 0.12, 5.6, 6), lam(0x455a64), lampSpots.length);
+    new THREE.CylinderGeometry(0.09, 0.12, 6.2, 6), lam(0x455a64), lampSpots.length);
   const bulbIM = new THREE.InstancedMesh(
-    new THREE.SphereGeometry(0.15, 8, 6),
+    new THREE.SphereGeometry(0.16, 8, 6),
     new THREE.MeshLambertMaterial({ color: 0xfff9c4, emissive: 0x776622 }), lampSpots.length);
   lampSpots.forEach((sp, i) => {
-    m4.compose(new THREE.Vector3(sp.pole.x, 2.8, sp.pole.z), q, sc.set(1, 1, 1));
+    m4.compose(new THREE.Vector3(sp.pole.x, 3.1, sp.pole.z), q, sc.set(1, 1, 1));
     poleIM.setMatrixAt(i, m4);
-    m4.compose(new THREE.Vector3(sp.bulb.x, 5.6, sp.bulb.z), q, sc.set(1, 1, 1));
+    m4.compose(new THREE.Vector3(sp.bulb.x, 6.2, sp.bulb.z), q, sc.set(1, 1, 1));
     bulbIM.setMatrixAt(i, m4);
   });
   scene.add(poleIM); scene.add(bulbIM);
 }
+
 // clouds
 const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
-for (let i = 0; i < 22; i++) {
+for (let i = 0; i < 34; i++) {
   const cloud = new THREE.Group();
   for (let j = 0; j < 3; j++) {
     const puff = new THREE.Mesh(new THREE.SphereGeometry(rand(4, 8), 8, 6), cloudMat);
@@ -591,15 +1120,13 @@ for (let i = 0; i < 22; i++) {
     puff.scale.y = 0.45;
     cloud.add(puff);
   }
-  cloud.position.set(rand(-320, 320), rand(70, 110), rand(-320, 320));
+  cloud.position.set(rand(-340, 340), rand(75, 120), rand(-TRACK_LEN, 60));
   scene.add(cloud);
 }
 
 // ---------------- Vehicle builders (front = +Z) ----------------
-const skinMats = [lam(0x8d5524), lam(0xa9713f), lam(0x6b4423)];
-const shirtCols = [0xef5350, 0x42a5f5, 0xffca28, 0x66bb6a, 0xab47bc, 0xff7043, 0x26a69a, 0xec407a];
 const tireMat = lam(0x212121), hubMat = lam(0xbdbdbd), chromeMat = lam(0xcfd8dc);
-const darkGlass = new THREE.MeshLambertMaterial({ color: 0x263238 });
+
 
 function tube(a, b, r, mat) {
   const dir = new THREE.Vector3().subVectors(b, a);
@@ -989,13 +1516,12 @@ const VEHICLE_TYPES = {
   moto:     { make: makeMoto, len: 1.7, rad: 0.7,  speed: [8, 12],    circles: [[0, 0.65]] }
 };
 const traffic = [];
-function addTraffic(type, lane, s) {
+function addTraffic(type, dir, laneT, s) {
   const def = VEHICLE_TYPES[type];
   const mesh = def.make();
   scene.add(mesh);
-  const dir = lane < 0 ? 1 : -1;
   traffic.push({
-    type, def, mesh, lane, s, dir,
+    type, def, mesh, dir, laneT, s,
     speed: rand(def.speed[0], def.speed[1]),
     cruise: rand(def.speed[0], def.speed[1]),
     honkCd: rand(2, 9), nearCd: 0, wobble: rand(0, 6)
@@ -1003,20 +1529,22 @@ function addTraffic(type, lane, s) {
 }
 {
   const plan = [
-    ['rickshaw', 12], ['cng', 8], ['bus', 5], ['car', 11], ['moto', 8]
+    ['rickshaw', 16, () => 0.02], ['cng', 12, () => pick([0.05, 0.45])],
+    ['bus', 8, () => 0.08], ['car', 16, () => pick([0.45, 0.85])],
+    ['moto', 12, () => pick([0.3, 0.7])]
   ];
-  for (const [type, count] of plan) {
+  for (const [type, count, laneFn] of plan) {
     for (let i = 0; i < count; i++) {
-      const slow = type === 'rickshaw' || type === 'bus';
-      const sameDir = Math.random() < 0.58;
-      const lane = sameDir ? (slow ? -5.2 : pick([-5.2, -1.9])) : (slow ? 5.2 : pick([5.2, 1.9]));
-      addTraffic(type, lane, (i + Math.random()) / count * TRACK_LEN + rand(-20, 20));
+      const dir = Math.random() < 0.58 ? 1 : -1;
+      addTraffic(type, dir, laneFn(),
+        clamp((i + Math.random()) / count * TRACK_LEN + rand(-30, 30), 20, TRACK_LEN - 20));
     }
   }
 }
 function trafficPos(v) {
   const sm = sampleAt(v.s);
-  const pos = sm.pos.clone().addScaledVector(sm.right, v.lane);
+  const offset = (v.dir > 0 ? -1 : 1) * laneMag(v.s, v.laneT);
+  const pos = sm.pos.clone().addScaledVector(sm.right, offset);
   const heading = Math.atan2(sm.tan.x * v.dir, sm.tan.z * v.dir);
   return { pos, heading, sm };
 }
@@ -1025,9 +1553,9 @@ function updateTraffic(dt, playerPos) {
     // follow vehicle ahead in same lane
     let target = v.cruise;
     for (const o of traffic) {
-      if (o === v || o.lane !== v.lane) continue;
-      let gap = (o.s - v.s) * v.dir;
-      gap = ((gap % TRACK_LEN) + TRACK_LEN) % TRACK_LEN;
+      if (o === v || o.dir !== v.dir || Math.abs(o.laneT - v.laneT) > 0.18) continue;
+      const gap = (o.s - v.s) * v.dir;
+      if (gap <= 0) continue;
       const need = (v.def.len + o.def.len) / 2 + 3.2;
       if (gap < need + 7) target = Math.min(target, o.speed * clamp((gap - need) / 7, 0, 1));
     }
@@ -1040,11 +1568,25 @@ function updateTraffic(dt, playerPos) {
       const fwd = sm.tan.clone().multiplyScalar(v.dir);
       if (toPlayer.normalize().dot(fwd) > 0.82) target = Math.min(target, Math.max(0, (aheadDist - 4.5) * 0.9));
     }
+    // stop at red / yellow signal
+    const nowSec = performance.now() / 1000;
+    for (const j of JUNCTIONS) {
+      const stopS = j.s - v.dir * 10;
+      const gap = (stopS - v.s) * v.dir;
+      if (gap > -2 && gap < 30) {
+        const state = signalState(j, nowSec);
+        if (state === 'red' || (state === 'yellow' && gap > 7)) {
+          target = Math.min(target, Math.max(0, (gap - (v.def.len / 2 + 1.2)) * 0.55));
+        }
+      }
+    }
     v.speed += clamp(target - v.speed, -6 * dt, 2.2 * dt);
     v.s += v.speed * v.dir * dt;
+    if (v.s > TRACK_LEN - 15) v.s = 25;
+    if (v.s < 15) v.s = TRACK_LEN - 25;
     const tp = trafficPos(v);
     v.mesh.position.set(tp.pos.x, 0.02, tp.pos.z);
-    v.mesh.visible = tp.pos.distanceToSquared(playerPos) < 170 * 170;
+    v.mesh.visible = tp.pos.distanceToSquared(playerPos) < 195 * 195;
     v.mesh.rotation.y = tp.heading + Math.sin(performance.now() * 0.001 + v.wobble) * 0.008;
     for (const w of v.mesh.userData.wheels) w.rotation.x += v.speed * dt / 0.4;
     if (v.type === 'rickshaw') {
@@ -1060,13 +1602,15 @@ function updateTraffic(dt, playerPos) {
 
 // ---------------- Pedestrians ----------------
 const pedestrians = [];
-for (let i = 0; i < 16; i++) {
+for (let i = 0; i < 18; i++) {
   const mesh = makePerson(pick(shirtCols), pick([0x37474f, 0x4e342e, 0x263238, 0x1a237e]));
   scene.add(mesh);
-  const crossing = i < 7;
+  const crossing = i < 9;
+  const j = pick(JUNCTIONS);
   pedestrians.push({
-    mesh, s: rand(0, TRACK_LEN), side: Math.random() < 0.5 ? -1 : 1,
-    offset: crossing ? rand(-9, 9) : rand(8.6, 9.8),
+    mesh, s: crossing ? j.s + rand(-7, 7) : rand(40, TRACK_LEN - 40),
+    side: Math.random() < 0.5 ? -1 : 1,
+    offset: crossing ? rand(-14, 14) : 0,
     crossing, dir: Math.random() < 0.5 ? 1 : -1,
     speed: rand(0.9, 1.5), phase: rand(0, 6), wait: rand(0, 4)
   });
@@ -1074,18 +1618,31 @@ for (let i = 0; i < 16; i++) {
 function updatePedestrians(dt, playerPos) {
   for (const p of pedestrians) {
     p.phase += dt * p.speed * 5.2;
+    if (playerPos && Math.abs(p.s - player.s) > 460) {
+      // recycle near the player so the street always feels alive
+      const ns = clamp(player.s + rand(70, 340) * (Math.random() < 0.8 ? 1 : -1), 30, TRACK_LEN - 30);
+      if (p.crossing) {
+        let best = JUNCTIONS[0];
+        for (const j of JUNCTIONS) if (Math.abs(j.s - ns) < Math.abs(best.s - ns)) best = j;
+        p.s = best.s + rand(-7, 7);
+        p.offset = (Math.random() < 0.5 ? -1 : 1) * (halfRoad(p.s) + 2);
+      } else p.s = ns;
+    }
     if (p.crossing) {
       if (p.wait > 0) { p.wait -= dt; }
       else {
         p.offset += p.dir * p.speed * dt;
-        if (p.offset > 10 || p.offset < -10) { p.dir *= -1; p.wait = rand(1, 5); p.s += rand(-30, 30); }
+        const lim = halfRoad(p.s) + 2.2;
+        if (p.offset > lim || p.offset < -lim) { p.dir *= -1; p.wait = rand(1, 5); }
       }
     } else {
       p.s += p.dir * p.speed * dt;
+      p.s = clamp(p.s, 20, TRACK_LEN - 20);
       if (Math.random() < dt * 0.02) p.dir *= -1;
     }
     const sm = sampleAt(p.s);
-    const pos = sm.pos.clone().addScaledVector(sm.right, p.crossing ? p.offset : p.side * p.offset);
+    const pos = sm.pos.clone().addScaledVector(sm.right,
+      p.crossing ? p.offset : p.side * (halfRoad(p.s) + 1.7));
     p.mesh.position.set(pos.x, 0.07 + Math.abs(Math.sin(p.phase)) * 0.04, pos.z);
     const fwd = p.crossing
       ? sm.right.clone().multiplyScalar(p.dir)
@@ -1152,13 +1709,14 @@ const playerMesh = makeRickshaw(true);
 scene.add(playerMesh);
 const player = {
   pos: new THREE.Vector3(), heading: 0, speed: 0, steer: 0,
-  sIdx: 0, s: 0, offset: -5.2, crashCd: 0, wrongTimer: 0, wrongFineCd: 0, shake: 0
+  sIdx: 0, s: 0, offset: -13.4, crashCd: 0, wrongTimer: 0, wrongFineCd: 0, shake: 0, prevS: 30
 };
 function resetPlayer() {
-  const sm = sampleAt(14);
-  player.pos.copy(sm.pos).addScaledVector(sm.right, -5.2); player.pos.y = 0.02;
+  const sm = sampleAt(30);
+  player.pos.copy(sm.pos).addScaledVector(sm.right, -laneMag(30, 0.02)); player.pos.y = 0.02;
   player.heading = Math.atan2(sm.tan.x, sm.tan.z);
-  player.speed = 0; player.s = 14; player.sIdx = Math.round(14 / SAMPLE_STEP);
+  player.speed = 0; player.s = 30; player.prevS = 30;
+  player.sIdx = Math.round(30 / SAMPLE_STEP);
 }
 resetPlayer();
 
@@ -1234,22 +1792,26 @@ const mission = {
   fare: 0, timeLeft: 0, timeTotal: 1, crashes: 0, spawnTimer: 0, destArea: ''
 };
 function spawnPassenger() {
-  mission.pickupS = player.s + (game.demo ? rand(45, 80) : rand(80, 210));
-  mission.pickupSide = Math.random() < 0.8 ? -1 : 1;
+  const dir = player.s < TRACK_LEN - 520 ? 1 : -1;
+  mission.pickupS = clamp(player.s + dir * (game.demo ? rand(45, 80) : rand(80, 210)), 45, TRACK_LEN - 45);
+  mission.pickupSide = dir > 0 ? (Math.random() < 0.85 ? -1 : 1) : (Math.random() < 0.85 ? 1 : -1);
   mission.state = 'toPassenger';
   mission.crashes = 0;
   const sm = sampleAt(mission.pickupS);
-  const p = sm.pos.clone().addScaledVector(sm.right, mission.pickupSide * 8.8);
+  const p = sm.pos.clone().addScaledVector(sm.right,
+    mission.pickupSide * (halfRoad(mission.pickupS) + 1.7));
   waitingPassenger.visible = true;
   waitingPassenger.position.set(p.x, 0.07, p.z);
   waitingPassenger.rotation.y = Math.atan2(-sm.right.x * mission.pickupSide, -sm.right.z * mission.pickupSide);
   destFlag.visible = false;
 }
-function zonePoint(s, side) { return pointAt(s, side * 6.4, 0); }
+function zonePoint(s, side) { return pointAt(s, side * (halfRoad(s) - 2.0), 0); }
 function startTrip() {
-  const dist = game.demo ? rand(130, 210) : rand(230, 540);
-  mission.destS = mission.pickupS + dist;
-  mission.destSide = Math.random() < 0.85 ? -1 : 1;
+  const want = game.demo ? rand(130, 210) : rand(230, 540);
+  const dir = mission.pickupS < TRACK_LEN - 620 ? 1 : -1;
+  mission.destS = clamp(mission.pickupS + dir * want, 55, TRACK_LEN - 55);
+  const dist = Math.abs(mission.destS - mission.pickupS);
+  mission.destSide = dir > 0 ? (Math.random() < 0.85 ? -1 : 1) : (Math.random() < 0.85 ? 1 : -1);
   mission.fare = Math.round((40 + dist * 0.13) / 5) * 5;
   mission.timeTotal = mission.timeLeft = dist / 6.2 + 16;
   mission.destArea = areaAt(mission.destS);
@@ -1257,7 +1819,8 @@ function startTrip() {
   waitingPassenger.visible = false;
   playerMesh.userData.passenger.visible = true;
   const sm = sampleAt(mission.destS);
-  const p = sm.pos.clone().addScaledVector(sm.right, mission.destSide * 8.8);
+  const p = sm.pos.clone().addScaledVector(sm.right,
+    mission.destSide * (halfRoad(mission.destS) + 1.7));
   destFlag.position.set(p.x, 0, p.z);
   destFlag.visible = true;
   sfx.pickup();
@@ -1318,33 +1881,34 @@ function updateHUD(dt) {
 }
 // minimap
 const mm = $('minimap').getContext('2d');
-const mmPts = samples.filter((_, i) => i % 6 === 0).map(sm => sm.pos);
-const mmBounds = { minX: -210, maxX: 210, minZ: -210, maxZ: 210 };
-function mmXY(p) {
-  return [
-    (p.x - mmBounds.minX) / (mmBounds.maxX - mmBounds.minX) * 208,
-    (p.z - mmBounds.minZ) / (mmBounds.maxZ - mmBounds.minZ) * 208
-  ];
-}
+function mmY(s) { return 14 + clamp(s, 0, TRACK_LEN) / TRACK_LEN * 180; }
 function drawMinimap() {
   mm.clearRect(0, 0, 208, 208);
-  mm.strokeStyle = 'rgba(255,255,255,.9)'; mm.lineWidth = 7; mm.lineJoin = 'round';
-  mm.beginPath();
-  mmPts.forEach((p, i) => { const [x, y] = mmXY(p); i ? mm.lineTo(x, y) : mm.moveTo(x, y); });
-  mm.closePath(); mm.stroke();
-  if (mission.state !== 'none') {
-    const zp = mission.state === 'toPassenger'
-      ? zonePoint(mission.pickupS, mission.pickupSide)
-      : zonePoint(mission.destS, mission.destSide);
-    const [x, y] = mmXY(zp);
+  // route line, Uttara (top) -> Gulistan (bottom)
+  mm.strokeStyle = 'rgba(255,255,255,.95)'; mm.lineWidth = 9; mm.lineCap = 'round';
+  mm.beginPath(); mm.moveTo(104, mmY(0)); mm.lineTo(104, mmY(TRACK_LEN)); mm.stroke();
+  mm.fillStyle = '#0b6e4f';
+  mm.font = '900 19px "Noto Sans Bengali",sans-serif';
+  mm.textAlign = 'left'; mm.textBaseline = 'middle';
+  for (const a of AREAS) {
+    const y = mmY(a.fromS);
     mm.fillStyle = '#ffd54f';
-    mm.beginPath(); mm.arc(x, y, 9, 0, 7); mm.fill();
+    mm.beginPath(); mm.arc(104, y, 4.5, 0, 7); mm.fill();
+    if (['উত্তরা', 'বিমানবন্দর', 'মহাখালী', 'ফার্মগেট', 'শাহবাগ', 'গুলিস্তান'].includes(a.name)) {
+      mm.fillStyle = '#ffffff';
+      mm.fillText(a.name, 116, y);
+    }
+  }
+  if (mission.state !== 'none') {
+    const ts = mission.state === 'toPassenger' ? mission.pickupS : mission.destS;
+    mm.fillStyle = '#ffd54f';
+    mm.beginPath(); mm.arc(104, mmY(ts), 10, 0, 7); mm.fill();
     mm.strokeStyle = '#ff8f00'; mm.lineWidth = 3; mm.stroke();
   }
-  const [px, py] = mmXY(player.pos);
-  mm.save(); mm.translate(px, py); mm.rotate(Math.PI - player.heading);
+  mm.save(); mm.translate(104, mmY(player.s));
+  mm.rotate(Math.atan2(Math.sin(player.heading), Math.cos(player.heading)) + Math.PI);
   mm.fillStyle = '#ff5252';
-  mm.beginPath(); mm.moveTo(0, -11); mm.lineTo(8, 9); mm.lineTo(-8, 9); mm.closePath(); mm.fill();
+  mm.beginPath(); mm.moveTo(0, -12); mm.lineTo(9, 10); mm.lineTo(-9, 10); mm.closePath(); mm.fill();
   mm.restore();
 }
 
@@ -1404,7 +1968,7 @@ function startGame() {
 function nearestSample() {
   let bestI = player.sIdx, bestD = Infinity;
   for (let k = -45; k <= 45; k++) {
-    const i = ((player.sIdx + k) % N_SAMPLES + N_SAMPLES) % N_SAMPLES;
+    const i = clamp(player.sIdx + k, 0, N_SAMPLES);
     const d = samples[i].pos.distanceToSquared(player.pos);
     if (d < bestD) { bestD = d; bestI = i; }
   }
@@ -1429,7 +1993,7 @@ function registerCrash(fine, label) {
 function updatePlayer(dt) {
   const steerTarget = (input.left ? 1 : 0) - (input.right ? 1 : 0);
   player.steer = lerp(player.steer, steerTarget, clamp(dt * 9, 0, 1));
-  const offroad = Math.abs(player.offset) > 10.6;
+  const offroad = Math.abs(player.offset) > halfRoad(player.s) + 0.4;
   const maxSpeed = offroad ? 3.6 : 12.5;
   if (input.pedal) player.speed += 4.4 * dt * (1 - Math.max(0, player.speed) / (maxSpeed * 1.25));
   if (input.brake) {
@@ -1448,9 +2012,31 @@ function updatePlayer(dt) {
   player.pos.addScaledVector(fwd, player.speed * dt);
   player.pos.y = 0.02;
   const sm = nearestSample();
+  // route ends: gentle stop at Uttara / Gulistan
+  if (player.s < 16 && player.speed < 0) player.speed = 0;
+  if (player.s > TRACK_LEN - 18 && player.speed > 0) {
+    player.speed = Math.max(0, player.speed - 8 * dt);
+    if (player.wrongFineCd <= 0) { popup('🏁 গুলিস্তান পৌঁছে গেছেন! ঘুরে আবার যাত্রী তুলুন'); player.wrongFineCd = 6; }
+  }
+  // red-light fine
+  const nowSec = performance.now() / 1000;
+  for (const j of JUNCTIONS) {
+    const crossed = (player.prevS < j.s && player.s >= j.s) ||
+                    (player.prevS > j.s && player.s <= j.s);
+    if (crossed && Math.abs(player.speed) > 2.2 && signalState(j, nowSec) === 'red') {
+      if (game.money > 0) {
+        const cut = Math.min(20, game.money);
+        game.money -= cut;
+        popup(`🔴 লাল বাতি ভাঙলেন! -৳${toBn(cut)}`, true);
+      } else popup('🔴 লাল বাতি ভাঙলেন!', true);
+      sfx.bad();
+    }
+  }
+  player.prevS = player.s;
   // building wall
-  if (Math.abs(player.offset) > 13.6) {
-    const excess = Math.abs(player.offset) - 13.6;
+  const wallAt = halfRoad(player.s) + 3.5;
+  if (Math.abs(player.offset) > wallAt) {
+    const excess = Math.abs(player.offset) - wallAt;
     player.pos.addScaledVector(sm.right, -Math.sign(player.offset) * excess);
     if (Math.abs(player.speed) > 3.5) registerCrash(0, '💥 দেয়ালে ধাক্কা!');
     player.speed *= 0.55;
@@ -1606,17 +2192,27 @@ function demoDrive() {
              : mission.state === 'toDestination' ? zonePoint(mission.destS, mission.destSide) : null;
   const zoneDist = zone ? player.pos.distanceTo(zone) : 999;
   const lookS = player.s + 17;
-  let lane = -5.2;
+  let lane = -laneMag(player.s, 0.02);
   for (const v of traffic) {
     if (v.dir !== 1) continue;
-    let gap = ((v.s - player.s) % TRACK_LEN + TRACK_LEN) % TRACK_LEN;
-    if (gap > 4 && gap < 16 && Math.abs(v.lane - player.offset) < 2.2) lane = -1.9;
+    const gap = v.s - player.s;
+    const vOff = -laneMag(v.s, v.laneT);
+    if (gap > 4 && gap < 16 && Math.abs(vOff - player.offset) < 2.4) {
+      lane = -laneMag(player.s, 0.45);
+    }
   }
   const target = zoneDist < 26 ? zone : pointAt(lookS, lane);
   const desired = Math.atan2(target.x - player.pos.x, target.z - player.pos.z);
   const diff = wrapAngle(desired - player.heading);
   input.left = diff > 0.06; input.right = diff < -0.06;
-  const wantSpeed = zoneDist < 30 ? Math.max(0, (zoneDist - 2.2) * 0.42) : 99;
+  let wantSpeed = zoneDist < 30 ? Math.max(0, (zoneDist - 2.2) * 0.42) : 99;
+  const nowSec = performance.now() / 1000;
+  for (const j of JUNCTIONS) {
+    const gap = (j.s - 10) - player.s;
+    if (gap > 1 && gap < 34 && signalState(j, nowSec) === 'red') {
+      wantSpeed = Math.min(wantSpeed, Math.max(0, (gap - 2.5) * 0.5));
+    }
+  }
   input.pedal = player.speed < wantSpeed;
   input.brake = player.speed > wantSpeed + 0.4;
 }
@@ -1650,6 +2246,9 @@ function animate(now) {
       remain -= step;
     }
     updateHUD(dt);
+    updateChunks(player.s);
+    updateSignals(performance.now() / 1000);
+    updateMetro(dt);
     areaTimer -= dt;
     if (areaTimer <= 0) {
       areaTimer = 0.5;
@@ -1663,6 +2262,9 @@ function animate(now) {
       }
     }
   } else {
+    updateChunks(player.s);
+    updateSignals(performance.now() / 1000);
+    updateMetro(dt * 0.6);
     updateTraffic(dt * 0.6, player.pos);
     updatePedestrians(dt * 0.6, player.pos);
     playerMesh.position.copy(player.pos);
@@ -1674,6 +2276,16 @@ function animate(now) {
 requestAnimationFrame(animate);
 
 if (game.demo) {
+  const startS = parseFloat(new URLSearchParams(location.search).get('s') || '0');
+  if (startS > 0) {
+    const sm = sampleAt(startS);
+    player.pos.copy(sm.pos).addScaledVector(sm.right, -laneMag(startS, 0.02));
+    player.pos.y = 0.02;
+    player.heading = Math.atan2(sm.tan.x, sm.tan.z);
+    player.s = player.prevS = startS;
+    player.sIdx = Math.round(startS / SAMPLE_STEP);
+    camPos.copy(player.pos).add(new THREE.Vector3(0, 6, 14));
+  }
   const cam = new URLSearchParams(location.search).get('cam');
   if (cam === 'top') game.camMode = 1;
   if (cam === 'side') game.camMode = 2;
@@ -1687,7 +2299,7 @@ window.__game = {
       speedKmh: Math.round(Math.abs(player.speed) * 3.6),
       mission: mission.state, fps: Math.round(curFps),
       playerS: Math.round(player.s), offset: +player.offset.toFixed(1),
-      traffic: traffic.length, trackLen: Math.round(TRACK_LEN),
+      traffic: traffic.length, trackLen: Math.round(TRACK_LEN), area: areaAt(player.s),
       drawCalls: renderer.info.render.calls
     };
   }
