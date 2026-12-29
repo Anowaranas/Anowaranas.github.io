@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>বাস চালাও — ডেমো গেম</title>
+<meta name="description" content="Tripo 3D বাস মডেল দিয়ে ছোট বাস চালানোর ওয়েব গেম ডেমো। ফোনে খেলুন, ইনস্টল লাগবে না।">
+<meta name="theme-color" content="#0b6e4f">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚌</text></svg>">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#87c5e8;
+    font-family:"Noto Sans Bengali","Hind Siliguri",system-ui,sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none}
+  #c{position:fixed;inset:0;display:block}
+  #hud{position:fixed;inset:0;pointer-events:none;display:none;z-index:5}
+  .pill{background:rgba(6,40,30,.72);color:#fff;border:2px solid rgba(255,255,255,.25);
+    border-radius:999px;padding:5px 14px;font-weight:700;font-size:16px;white-space:nowrap}
+  #dist{position:absolute;top:10px;left:10px}
+  #speedo{position:absolute;right:14px;bottom:150px;width:118px;height:118px;border-radius:50%;
+    background:rgba(6,40,30,.78);border:3px solid rgba(255,255,255,.4);color:#fff;
+    display:flex;flex-direction:column;align-items:center;justify-content:center}
+  #speed-num{font-size:38px;font-weight:900;line-height:1}
+  #speedo small{font-size:13px;font-weight:700;opacity:.85}
+  .ctl{pointer-events:auto;position:absolute;display:flex;align-items:center;justify-content:center;
+    background:rgba(6,40,30,.55);border:2px solid rgba(255,255,255,.45);color:#fff;
+    font-weight:900;border-radius:50%;backdrop-filter:blur(2px)}
+  .ctl:active,.ctl.on{background:rgba(11,110,79,.9)}
+  #btn-left{left:16px;bottom:44px;width:84px;height:84px;font-size:34px}
+  #btn-right{left:116px;bottom:44px;width:84px;height:84px;font-size:34px}
+  #btn-gas{right:16px;bottom:44px;width:88px;height:88px;font-size:17px;background:rgba(11,110,79,.65)}
+  #btn-brake{right:118px;bottom:44px;width:80px;height:80px;font-size:16px;background:rgba(183,28,28,.55)}
+  #btn-cam{top:10px;right:10px;width:52px;height:52px;font-size:24px}
+  #btn-horn{top:72px;right:10px;width:52px;height:52px;font-size:24px}
+  #btn-reset{top:134px;right:10px;width:52px;height:52px;font-size:22px}
+  #start{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:14px;background:linear-gradient(180deg,rgba(4,40,28,.25),rgba(4,40,28,.78));
+    color:#fff;text-align:center;padding:20px}
+  #start h1{font-size:42px;font-weight:900;text-shadow:0 3px 10px rgba(0,0,0,.6)}
+  #start p{font-size:17px;font-weight:600;max-width:480px;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+  #btn-start{pointer-events:auto;background:linear-gradient(180deg,#ffb300,#ff8f00);color:#3a2400;
+    border:3px solid #fff;border-radius:999px;padding:14px 44px;font-size:24px;font-weight:900;cursor:pointer}
+  #load{font-size:16px;font-weight:700}
+  #ver{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);color:rgba(255,255,255,.85);
+    font-size:12px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div class="pill" id="dist">দূরত্ব: ০ মি</div>
+  <div id="speedo"><div id="speed-num">০</div><small>কিমি/ঘণ্টা</small></div>
+  <button class="ctl" id="btn-left" aria-label="বামে">◀</button>
+  <button class="ctl" id="btn-right" aria-label="ডানে">▶</button>
+  <button class="ctl" id="btn-brake">ব্রেক</button>
+  <button class="ctl" id="btn-gas">গ্যাস</button>
+  <button class="ctl" id="btn-cam" aria-label="ক্যামেরা">📷</button>
+  <button class="ctl" id="btn-horn" aria-label="হর্ন">📯</button>
+  <button class="ctl" id="btn-reset" aria-label="আবার শুরু">↺</button>
+  <div id="ver">বাস ডেমো v0.1</div>
+</div>
+<div id="start">
+  <h1>🚌 বাস চালাও</h1>
+  <p>হাইওয়েতে কোচ বাস চালাও। গ্যাস, ব্রেক আর স্টিয়ারিং বাটন ব্যবহার করো — কীবোর্ডে তীর চিহ্নও চলবে।</p>
+  <div id="load">বাস লোড হচ্ছে…</div>
+  <button id="btn-start" disabled>শুরু করো</button>
+</div>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './lib/GLTFLoader.js';
+import { BUS_GLB_B64 } from './bus-model.js';
+
+const bn = n => String(Math.round(n)).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87c5e8);
+scene.fog = new THREE.Fog(0x87c5e8, 120, 420);
+const camera = new THREE.PerspectiveCamera(62, 1, .1, 900);
+
+scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x4a7c59, 1.15));
+const sun = new THREE.DirectionalLight(0xfff2d9, 2.2);
+sun.position.set(60, 90, 40); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left=-70; sun.shadow.camera.right=70;
+sun.shadow.camera.top=70; sun.shadow.camera.bottom=-70;
+scene.add(sun); scene.add(sun.target);
+
+// ---------- রাস্তা ----------
+const ROAD_W = 15, SEG = 60, NSEG = 9;
+const mat = (c,r=.95)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const asphalt = mat(0x33383d), grassM = mat(0x4e9a51), lineM = mat(0xf5f5f5,.6),
+      yellowM = mat(0xffc107,.6), trunkM = mat(0x6d4c41), leafM = mat(0x2e7d32),
+      leaf2M = mat(0x43a047), poleM = mat(0x9e9e9e,.5);
+const bColors = [0xffe0b2,0xbbdefb,0xf8bbd0,0xdcedc8,0xfff9c4,0xd1c4e9];
+
+function makeSegment(){
+  const g = new THREE.Group();
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, SEG), asphalt);
+  road.rotation.x = -Math.PI/2; road.receiveShadow = true; g.add(road);
+  const grass = new THREE.Mesh(new THREE.PlaneGeometry(220, SEG), grassM);
+  grass.rotation.x = -Math.PI/2; grass.position.y = -.05; grass.receiveShadow = true; g.add(grass);
+  // লেন দাগ
+  for (const x of [-2.5, 2.5]) for (let z=-SEG/2+3; z<SEG/2; z+=8){
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(.22, 3.4), lineM);
+    d.rotation.x=-Math.PI/2; d.position.set(x,.02,z); g.add(d);
+  }
+  for (const x of [-ROAD_W/2+.4, ROAD_W/2-.4]){
+    const e = new THREE.Mesh(new THREE.PlaneGeometry(.3, SEG), yellowM);
+    e.rotation.x=-Math.PI/2; e.position.set(x,.02,0); g.add(e);
+  }
+  // গাছ, বিল্ডিং, ল্যাম্প
+  for (let i=0;i<7;i++){
+    const side = i%2?1:-1, z = -SEG/2 + Math.random()*SEG;
+    if (Math.random()<.55){
+      const t = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.22,.3,2.4,6), trunkM);
+      trunk.position.y=1.2; trunk.castShadow=true; t.add(trunk);
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(1.6+Math.random(),7,6),
+        Math.random()<.5?leafM:leaf2M);
+      crown.position.y=3.6; crown.castShadow=true; t.add(crown);
+      t.position.set(side*(ROAD_W/2+3+Math.random()*7),0,z); g.add(t);
+    } else {
+      const h = 7+Math.random()*14, w = 6+Math.random()*6;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w,h,w),
+        mat(bColors[(Math.random()*bColors.length)|0]));
+      b.position.set(side*(ROAD_W/2+11+Math.random()*9),h/2,z);
+      b.castShadow=true; g.add(b);
+    }
+  }
+  for (const side of [-1,1]){
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,6,6), poleM);
+    pole.position.set(side*(ROAD_W/2+1.2),3,0); g.add(pole);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.2,.12,.12), poleM);
+    arm.position.set(side*(ROAD_W/2+.2),6,0); g.add(arm);
+  }
+  return g;
+}
+const segments = [];
+for (let i=0;i<NSEG;i++){ const s=makeSegment(); s.position.z=-i*SEG+SEG; scene.add(s); segments.push(s); }
+
+// ---------- বাস ----------
+const bus = new THREE.Group(); scene.add(bus);
+let busReady = false;
+const busUrl = URL.createObjectURL(new Blob(
+  [Uint8Array.from(atob(BUS_GLB_B64), c=>c.charCodeAt(0))],
+  {type:'model/gltf-binary'}));
+new GLTFLoader().load(busUrl, gltf=>{
+  const m = gltf.scene;
+  m.scale.setScalar(11);            // মডেলের দৈর্ঘ্য ১ একক → ১১ মিটার
+  m.rotation.y = Math.PI;           // সামনের দিক -Z
+  m.traverse(o=>{ if(o.isMesh){o.castShadow=true;} });
+  bus.add(m); busReady = true;
+  document.getElementById('load').textContent = 'বাস তৈরি!';
+  document.getElementById('btn-start').disabled = false;
+  if (new URLSearchParams(location.search).has('auto')){
+    document.getElementById('btn-start').click(); held.gas = true;
+  }
+}, xhr=>{
+  if (xhr.total) document.getElementById('load').textContent =
+    'বাস লোড হচ্ছে… ' + bn(xhr.loaded/xhr.total*100) + '%';
+}, err=>{
+  document.getElementById('load').textContent = 'বাস লোড হয়নি, আবার চেষ্টা করো।';
+});
+
+// ---------- চালানো ----------
+const keys = {};
+let speed = 0, heading = 0, dist = 0, playing = false, camMode = 0;
+const MAXF = 33, MAXR = -8; // m/s ≈ ১২০ কিমি/ঘণ্টা
+addEventListener('keydown', e=>{ keys[e.code]=true; if(e.code==='KeyC') cycleCam(); if(e.code==='KeyH') horn(); });
+addEventListener('keyup', e=>keys[e.code]=false);
+const held = {};
+for (const [id,key] of [['btn-gas','gas'],['btn-brake','brake'],['btn-left','left'],['btn-right','right']]){
+  const el = document.getElementById(id);
+  const on = e=>{e.preventDefault(); held[key]=true; el.classList.add('on');};
+  const off = e=>{e.preventDefault(); held[key]=false; el.classList.remove('on');};
+  el.addEventListener('pointerdown',on); el.addEventListener('pointerup',off);
+  el.addEventListener('pointerleave',off); el.addEventListener('pointercancel',off);
+}
+function cycleCam(){ camMode=(camMode+1)%3; }
+document.getElementById('btn-cam').addEventListener('click', cycleCam);
+document.getElementById('btn-reset').addEventListener('click', ()=>{
+  bus.position.set(0,0,0); heading=0; speed=0; dist=0;
+  segments.forEach((s,i)=>s.position.z=-i*SEG+SEG);
+});
+let audioCtx=null;
+function horn(){
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    const t = audioCtx.currentTime;
+    for (const f of [370,466]){
+      const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+      o.type='square'; o.frequency.value=f;
+      g.gain.setValueAtTime(.12,t); g.gain.exponentialRampToValueAtTime(.001,t+.7);
+      o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+.7);
+    }
+  }catch(e){}
+}
+document.getElementById('btn-horn').addEventListener('click', horn);
+document.getElementById('btn-start').addEventListener('click', ()=>{
+  document.getElementById('start').style.display='none';
+  document.getElementById('hud').style.display='block';
+  playing = true;
+});
+
+function resize(){
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const clock = new THREE.Clock();
+const camPos = new THREE.Vector3(0,6,16);
+function tick(){
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), .05);
+  if (playing && busReady){
+    const gas = held.gas||keys.ArrowUp||keys.KeyW;
+    const brake = held.brake||keys.ArrowDown||keys.KeyS;
+    const left = held.left||keys.ArrowLeft||keys.KeyA;
+    const right = held.right||keys.ArrowRight||keys.KeyD;
+    const offroad = Math.abs(bus.position.x) > ROAD_W/2-1.2;
+    if (gas) speed += (offroad?5:9)*dt;
+    else if (brake) speed -= (speed>0.5?16:6)*dt;
+    else speed -= speed*.25*dt;                       // ঘর্ষণ
+    if (offroad) speed -= speed*.8*dt;
+    speed = Math.max(MAXR, Math.min(offroad?14:MAXF, speed));
+    if (Math.abs(speed)>.1){
+      const steer = (left?1:0)-(right?1:0);
+      heading += steer * .55 * dt * Math.sign(speed) * Math.min(1,Math.abs(speed)/8);
+      heading = Math.max(-.6, Math.min(.6, heading));
+    } else heading *= .9;
+    bus.position.x += Math.sin(heading)*speed*dt*-1;
+    bus.position.z -= Math.cos(heading)*speed*dt;
+    bus.position.x = Math.max(-26, Math.min(26, bus.position.x));
+    bus.rotation.y = heading;
+    bus.rotation.z = -heading*speed*.004;            // মোড়ে হালকা হেলানো
+    dist += Math.abs(speed)*dt;
+    // রাস্তার অংশ রিসাইকেল
+    for (const s of segments)
+      if (s.position.z - SEG/2 > bus.position.z + SEG) s.position.z -= NSEG*SEG;
+    document.getElementById('speed-num').textContent = bn(Math.abs(speed)*3.6);
+    document.getElementById('dist').textContent =
+      'দূরত্ব: ' + (dist<1000 ? bn(dist)+' মি' : bn(dist/100)/10+' কিমি');
+  }
+  // ক্যামেরা
+  const back = [17,26,11][camMode], up = [6.5,11,3.2][camMode];
+  const target = new THREE.Vector3(
+    bus.position.x - Math.sin(heading)*-back*.35,
+    up, bus.position.z + Math.cos(heading)*back);
+  camPos.lerp(target, 1-Math.pow(.0015, dt));
+  camera.position.copy(camPos);
+  camera.lookAt(bus.position.x, 2.2, bus.position.z-10);
+  sun.position.set(bus.position.x+60, 90, bus.position.z+40);
+  sun.target.position.copy(bus.position);
+  renderer.render(scene, camera);
+}
+tick();
+if (new URLSearchParams(location.search).has('auto')){
+  const iv = setInterval(()=>{ if(busReady){ clearInterval(iv);
+    document.getElementById('btn-start').click(); held.gas = true; } }, 200);
+}
+</script>
+</body>
+</html>
