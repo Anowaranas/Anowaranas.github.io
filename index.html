@@ -195,6 +195,12 @@ footer a{color:inherit;text-underline-offset:3px}
     *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
     .reveal { opacity:1; transform:none; }
   }
+  /* Design skills 2027-01-01: Emil micro-interactions + Taste/Impeccable audit, light CSS only */
+  h1,h2,h3{text-wrap:balance}
+  .btn,.app-links a,.socials>a{transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .16s ease,border-color .16s ease}
+  .btn:active,.app-links a:active,.socials>a:active{transform:scale(.97)}
+  .app-card,.soc,.stat{transition:transform .22s cubic-bezier(.22,1,.36,1),box-shadow .22s ease,border-color .22s ease}
+  @media (hover:none){.app-card:hover,.soc:hover,.stat:hover,.btn:hover{transform:none}}
   @media (max-width:640px){
     .nav { flex-wrap:wrap; justify-content:center; padding:8px 0 4px; }
     .brand { font-size:19px; }
